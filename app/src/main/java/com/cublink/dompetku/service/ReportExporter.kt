@@ -32,7 +32,7 @@ object ReportExporter {
             transactions.forEach { item ->
                 val tx = item.transaction
                 val dt = CurrencyFormatter.formatDateTime(tx.timestamp).replace(",", "")
-                val cat = (item.category?.name ?: "Lainnya").replace(",", " ")
+                val cat = (item.category?.name ?: if (tx.type == TransactionType.TRANSFER) "Transfer" else "Lainnya").replace(",", " ")
                 val asset = (item.asset?.name ?: "-").replace(",", " ")
                 val note = tx.note.replace(",", " ").replace("\n", " ")
                 sb.appendLine("$dt,${tx.type.label},$cat,$asset,${tx.amount},${tx.source.label},$note")
@@ -119,9 +119,13 @@ object ReportExporter {
                 y = 48f
             }
             val tx = item.transaction
-            val sign = if (tx.type == TransactionType.INCOME) "+" else "-"
+            val sign = when (tx.type) {
+                TransactionType.INCOME -> "+"
+                TransactionType.EXPENSE -> "-"
+                TransactionType.TRANSFER -> "Transfer "
+            }
             val dt = CurrencyFormatter.formatDateTime(tx.timestamp)
-            val cat = item.category?.name ?: "Lainnya"
+            val cat = item.category?.name ?: if (tx.type == TransactionType.TRANSFER) tx.note else "Lainnya"
             val asset = item.asset?.name ?: "-"
             val line1 = "$dt  |  $cat ($asset)  |  $sign${CurrencyFormatter.formatRupiah(tx.amount)}"
             canvas.drawText(line1.take(88), 40f, y, bodyPaint)

@@ -24,8 +24,20 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      # Kunci tanda tangan disimpan di cache Actions supaya APK bisa di-update tanpa uninstall
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/dompetku-signing
+          key: dompetku-debug-key-v1
+
+      - name: Create signing key if missing
+        run: |
+          mkdir -p ~/dompetku-signing
+          test -f ~/dompetku-signing/debug.keystore || keytool -genkeypair -keystore ~/dompetku-signing/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Dompetku Debug"
+
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon
+        run: DEBUG_KEYSTORE="$HOME/dompetku-signing/debug.keystore" gradle assembleDebug --no-daemon
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

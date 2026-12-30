@@ -6,6 +6,7 @@ import com.cublink.dompetku.data.local.entity.AssetEntity
 import com.cublink.dompetku.data.local.entity.CategoryEntity
 import com.cublink.dompetku.data.local.entity.TransactionEntity
 import com.cublink.dompetku.data.local.entity.TransactionWithDetails
+import com.cublink.dompetku.data.model.TransactionDraft
 import com.cublink.dompetku.data.model.TransactionSource
 import com.cublink.dompetku.data.model.TransactionType
 import kotlinx.coroutines.flow.Flow
@@ -81,11 +82,41 @@ class DompetkuRepository(private val db: DompetkuDatabase) {
         }
     }
 
+    suspend fun recordAll(drafts: List<TransactionDraft>) {
+        db.withTransaction {
+            drafts.forEach {
+                recordTransaction(
+                    it.type, it.amount, it.assetId, it.categoryId, it.note,
+                    it.timestamp, it.receiptUri, it.source
+                )
+            }
+        }
+    }
+
+    /** Pindah saldo antar aset; tidak dihitung sebagai pemasukan/pengeluaran. */
+    suspend fun transfer(fromId: Long, toId: Long, amount: Long, note: String) {
+        db.withTransaction {
+            transactionDao.insert(
+                TransactionEntity(
+                    type = TransactionType.TRANSFER,
+                    amount = amount,
+                    assetId = fromId,
+                    categoryId = null,
+                    note = note,
+                    toAssetId = toId
+                )
+            )
+            assetDao.adjustBalance(fromId, -amount)
+            assetDao.adjustBalance(toId, amount)
+        }
+    }
+
     suspend fun deleteTransaction(tx: TransactionEntity) {
         val reverseDelta = if (tx.type == TransactionType.INCOME) -tx.amount else tx.amount
         db.withTransaction {
             transactionDao.delete(tx)
             assetDao.adjustBalance(tx.assetId, reverseDelta)
+            tx.toAssetId?.let { assetDao.adjustBalance(it, -tx.amount) }
         }
     }
 }

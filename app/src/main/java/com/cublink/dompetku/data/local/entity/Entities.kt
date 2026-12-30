@@ -64,7 +64,8 @@ data class TransactionEntity(
     val note: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val receiptPhotoUri: String? = null,
-    val source: TransactionSource = TransactionSource.MANUAL
+    val source: TransactionSource = TransactionSource.MANUAL,
+    val toAssetId: Long? = null
 )
 
 data class TransactionWithDetails(

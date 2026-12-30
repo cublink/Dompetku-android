@@ -23,7 +23,8 @@ data class ParsedTransactionResult(
     val categoryHint: String,
     val assetHint: String,
     val note: String,
-    val usedAi: Boolean
+    val usedAi: Boolean,
+    val estimated: Boolean = false
 )
 
 class AiParserService(private val context: Context) {
@@ -60,99 +61,132 @@ class AiParserService(private val context: Context) {
         model: String,
         availableCategories: List<String>,
         availableAssets: List<String>
-    ): Result<ParsedTransactionResult> = withContext(Dispatchers.IO) {
+    ): Result<List<ParsedTransactionResult>> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
-            return@withContext Result.success(parseOffline(input, availableCategories, availableAssets))
+            return@withContext Result.success(parseOfflineList(input, availableCategories, availableAssets))
         }
 
         try {
             val prompt = buildString {
-                appendLine("Ekstrak data transaksi keuangan Rupiah dari kalimat berikut:")
+                appendLine("Ekstrak SEMUA transaksi keuangan Rupiah dari teks berikut (bisa lebih dari satu):")
                 appendLine("\"$input\"")
-                appendLine()
-                appendLine("Daftar kategori yang tersedia: ${availableCategories.joinToString(", ")}")
-                appendLine("Daftar aset yang tersedia: ${availableAssets.joinToString(", ")}")
-                appendLine()
-                appendLine("Balas HANYA dengan JSON valid tanpa markdown fence:")
-                appendLine("""{"type":"EXPENSE atau INCOME","amount":angka_integer_rupiah,"category":"nama_kategori_terdekat","asset":"nama_aset_terdekat_atau_kosong","note":"catatan_singkat"}""")
+                appendLine(itemRules(availableCategories, availableAssets))
             }
-
-            val bodyJson = JSONObject().apply {
-                put("contents", JSONArray().apply {
-                    put(JSONObject().apply {
-                        put("parts", JSONArray().apply {
-                            put(JSONObject().apply { put("text", prompt) })
-                        })
-                    })
-                })
-                put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.1)
-                    put("responseMimeType", "application/json")
-                })
-            }
-
-            val responseText = callGemini(apiKey, model, bodyJson)
-            Result.success(parseAiJson(responseText, input, usedAi = true))
+            val items = askForItems(apiKey, model, prompt, null, input)
+            Result.success(refinePrices(apiKey, model, items))
         } catch (e: Exception) {
             // Fallback ke parser lokal jika API gagal / kuota habis
-            Result.success(parseOffline(input, availableCategories, availableAssets))
+            Result.success(parseOfflineList(input, availableCategories, availableAssets))
         }
     }
 
+    /** Membaca foto struk ATAU foto produk. */
     suspend fun parseReceiptImage(
         imageUri: Uri,
         apiKey: String,
         model: String,
         availableCategories: List<String>,
         availableAssets: List<String>
-    ): Result<ParsedTransactionResult> = withContext(Dispatchers.IO) {
+    ): Result<List<ParsedTransactionResult>> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
             return@withContext Result.failure(
-                IllegalStateException("API Key Gemini belum diisi di Pengaturan. Masukkan API Key gratis dari Google AI Studio untuk scan struk.")
+                IllegalStateException("API Key Gemini belum diisi di Pengaturan. Masukkan API Key gratis dari Google AI Studio untuk membaca foto.")
             )
         }
 
         try {
             val base64Image = encodeImageToBase64(imageUri)
-                ?: return@withContext Result.failure(IllegalArgumentException("Gagal membaca file gambar struk."))
+                ?: return@withContext Result.failure(IllegalArgumentException("Gagal membaca file gambar."))
 
             val prompt = buildString {
-                appendLine("Baca struk belanja Indonesia ini dan ekstrak total pengeluaran dalam Rupiah.")
-                appendLine("Kategori tersedia: ${availableCategories.joinToString(", ")}")
-                appendLine("Aset tersedia: ${availableAssets.joinToString(", ")}")
-                appendLine("Balas HANYA dengan JSON valid:")
-                appendLine("""{"type":"EXPENSE","amount":total_bayar_integer_rupiah,"category":"kategori_terdekat","asset":"","note":"nama_toko_dan_ringkasan_barang"}""")
+                appendLine("Foto ini berisi struk belanja Indonesia ATAU produk yang dibeli.")
+                appendLine("- Jika struk: hasilkan SATU item berisi total bayar, note = nama toko dan ringkasan barang, estimated=false.")
+                appendLine("- Jika produk: satu item per jenis produk, note = merek, nama, ukuran dan jumlahnya,")
+                appendLine("  amount = perkiraan harga eceran di Indonesia dikali jumlah, estimated=true.")
+                appendLine("  Jika label harga terlihat di foto, pakai harga itu dan estimated=false.")
+                appendLine(itemRules(availableCategories, availableAssets))
             }
-
-            val bodyJson = JSONObject().apply {
-                put("contents", JSONArray().apply {
-                    put(JSONObject().apply {
-                        put("parts", JSONArray().apply {
-                            put(JSONObject().apply { put("text", prompt) })
-                            put(JSONObject().apply {
-                                put("inline_data", JSONObject().apply {
-                                    put("mime_type", "image/jpeg")
-                                    put("data", base64Image)
-                                })
-                            })
-                        })
-                    })
-                })
-                put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.1)
-                    put("responseMimeType", "application/json")
-                })
-            }
-
-            val responseText = callGemini(apiKey, model, bodyJson)
-            Result.success(parseAiJson(responseText, "Scan Struk Belanja", usedAi = true))
+            val items = askForItems(apiKey, model, prompt, base64Image, "Foto belanja")
+            Result.success(refinePrices(apiKey, model, items))
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
+    private fun itemRules(categories: List<String>, assets: List<String>): String =
+        "Kategori tersedia: ${categories.joinToString(", ")}\n" +
+            "Aset tersedia: ${assets.joinToString(", ")}\n" +
+            "Jika harga tidak disebut, isi amount dengan perkiraan harga pasaran di Indonesia dan estimated=true.\n" +
+            "Balas HANYA dengan JSON valid: " +
+            """{"items":[{"type":"EXPENSE atau INCOME","amount":integer_rupiah,"category":"kategori_terdekat","asset":"nama_aset_atau_kosong","note":"catatan_singkat","estimated":false}]}"""
+
+    private fun textPart(text: String) = JSONObject().put("text", text)
+
+    private fun askForItems(
+        apiKey: String,
+        model: String,
+        prompt: String,
+        base64Image: String?,
+        fallbackNote: String
+    ): List<ParsedTransactionResult> {
+        val parts = JSONArray().put(textPart(prompt))
+        if (base64Image != null) {
+            parts.put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject().put("mime_type", "image/jpeg").put("data", base64Image)
+                )
+            )
+        }
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+            .put(
+                "generationConfig",
+                JSONObject().put("temperature", 0.1).put("responseMimeType", "application/json")
+            )
+        val array = JSONObject(jsonOnly(callGemini(apiKey, model, body))).getJSONArray("items")
+        val items = (0 until array.length()).map { parseAiItem(array.getJSONObject(it), fallbackNote) }
+        check(items.isNotEmpty()) { "Tidak ada barang/transaksi yang terbaca" }
+        return items
+    }
+
+    /** Cek ulang harga perkiraan lewat Google Search. Kalau gagal, perkiraan awal dipakai. */
+    private fun refinePrices(
+        apiKey: String,
+        model: String,
+        items: List<ParsedTransactionResult>
+    ): List<ParsedTransactionResult> {
+        val targets = items.filter { it.estimated }
+        if (targets.isEmpty()) return items
+        return try {
+            val list = targets.mapIndexed { i, it -> "$i. ${it.note}" }.joinToString("\n")
+            val prompt = "Cari harga eceran terkini di Indonesia untuk daftar ini:\n$list\n" +
+                """Balas HANYA JSON: {"prices":[integer_rupiah_sesuai_urutan]}"""
+            val body = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(textPart(prompt)))))
+                .put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+            val prices = JSONObject(jsonOnly(callGemini(apiKey, model, body))).getJSONArray("prices")
+            var next = 0
+            items.map { item ->
+                if (!item.estimated) item else {
+                    val price = prices.optLong(next++, 0L)
+                    if (price > 0L) item.copy(amount = price) else item
+                }
+            }
+        } catch (_: Exception) {
+            items
+        }
+    }
+
+    private fun jsonOnly(raw: String): String {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        require(start >= 0 && end > start) { "Respon AI bukan JSON" }
+        return raw.substring(start, end + 1)
+    }
+
     private fun callGemini(apiKey: String, model: String, bodyJson: JSONObject): String {
-        val cleanModel = model.trim().ifEmpty { "gemini-2.5-flash" }
+        val cleanModel = model.trim().ifEmpty { "gemini-3.5-flash-lite" }
         val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$apiKey"
         val request = Request.Builder()
             .url(url)
@@ -168,30 +202,34 @@ class AiParserService(private val context: Context) {
             val candidates = root.optJSONArray("candidates") ?: throw IllegalStateException("Respon AI kosong")
             val first = candidates.getJSONObject(0)
             val parts = first.getJSONObject("content").getJSONArray("parts")
-            return parts.getJSONObject(0).getString("text")
+            return (0 until parts.length()).joinToString("") { parts.getJSONObject(it).optString("text") }
         }
     }
 
-    private fun parseAiJson(rawText: String, fallbackNote: String, usedAi: Boolean): ParsedTransactionResult {
-        val cleaned = rawText
-            .replace("```json", "")
-            .replace("```", "")
-            .trim()
-        val json = JSONObject(cleaned)
-        val typeStr = json.optString("type", "EXPENSE").uppercase()
-        val type = if (typeStr == "INCOME") TransactionType.INCOME else TransactionType.EXPENSE
-        val amount = json.optLong("amount", 0L).coerceAtLeast(0L)
-        val category = json.optString("category", "")
-        val asset = json.optString("asset", "")
-        val note = json.optString("note", fallbackNote).ifBlank { fallbackNote }
+    private fun parseAiItem(json: JSONObject, fallbackNote: String): ParsedTransactionResult {
+        val type = if (json.optString("type").uppercase() == "INCOME") TransactionType.INCOME else TransactionType.EXPENSE
         return ParsedTransactionResult(
             type = type,
-            amount = amount,
-            categoryHint = category,
-            assetHint = asset,
-            note = note,
-            usedAi = usedAi
+            amount = json.optLong("amount", 0L).coerceAtLeast(0L),
+            categoryHint = json.optString("category", ""),
+            assetHint = json.optString("asset", ""),
+            note = json.optString("note", fallbackNote).ifBlank { fallbackNote },
+            usedAi = true,
+            estimated = json.optBoolean("estimated", false)
         )
+    }
+
+    /** Satu transaksi per baris, per titik koma, atau per koma-spasi ("1,5jt" tetap utuh). */
+    private fun parseOfflineList(
+        input: String,
+        availableCategories: List<String>,
+        availableAssets: List<String>
+    ): List<ParsedTransactionResult> {
+        val pieces = input.split(Regex("""\n|;|,\s+""")).map { it.trim() }.filter { it.isNotEmpty() }
+        val items = pieces.map { parseOffline(it, availableCategories, availableAssets) }
+        // Kalau ada potongan tanpa nominal, anggap seluruh teks satu transaksi
+        return if (items.size > 1 && items.all { it.amount > 0L }) items
+        else listOf(parseOffline(input, availableCategories, availableAssets))
     }
 
     fun parseOffline(

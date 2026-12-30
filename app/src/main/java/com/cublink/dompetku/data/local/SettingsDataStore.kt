@@ -21,23 +21,23 @@ data class UserSettings(
     val isSignedIn: Boolean = false,
     val isGuestMode: Boolean = false,
     val geminiApiKey: String = "",
-    val selectedAiModel: String = "gemini-2.5-flash",
+    val selectedAiModel: String = "gemini-3.5-flash-lite",
     val alarmEnabled: Boolean = false,
     val alarmHour: Int = 20,
     val alarmMinute: Int = 0,
     val monthlyBudget: Long = 0L,
     val googleWebClientId: String = "",
     val lightTheme: Boolean = false,
-    val quickIcons: List<String> = List(4) { "" },
-    val quickColors: List<Long> = List(4) { 0L }
+    val logoEmoji: String = "",
+    val logoColor: Long = 0L,
+    val logoPhoto: String = ""
 )
 
 object AvailableAiModels {
     val presets = listOf(
-        "gemini-2.5-flash" to "Gemini 2.5 Flash (Cepat & Akurat)",
-        "gemini-2.5-flash-lite" to "Gemini 2.5 Flash-Lite (Paling Ringan & Hemat Kuota)",
-        "gemini-2.0-flash" to "Gemini 2.0 Flash (Stabil)",
-        "gemini-1.5-flash" to "Gemini 1.5 Flash (Alternatif Gratis)"
+        "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite (Ringan & Hemat Kuota)",
+        "gemini-3.8-flash" to "Gemini 3.8 Flash (Lebih Pintar)",
+        "gemini-2.5-flash-lite" to "Gemini 2.5 Flash-Lite (Lama)"
     )
 }
 
@@ -57,8 +57,9 @@ class SettingsDataStore(private val context: Context) {
         val MONTHLY_BUDGET = longPreferencesKey("monthly_budget")
         val GOOGLE_WEB_CLIENT_ID = stringPreferencesKey("google_web_client_id")
         val LIGHT_THEME = booleanPreferencesKey("light_theme")
-        fun quickIcon(i: Int) = stringPreferencesKey("quick_icon_$i")
-        fun quickColor(i: Int) = longPreferencesKey("quick_color_$i")
+        val LOGO_EMOJI = stringPreferencesKey("logo_emoji")
+        val LOGO_COLOR = longPreferencesKey("logo_color")
+        val LOGO_PHOTO = stringPreferencesKey("logo_photo")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -69,15 +70,18 @@ class SettingsDataStore(private val context: Context) {
             isSignedIn = prefs[Keys.IS_SIGNED_IN] ?: false,
             isGuestMode = prefs[Keys.IS_GUEST_MODE] ?: false,
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
-            selectedAiModel = prefs[Keys.SELECTED_AI_MODEL] ?: "gemini-2.5-flash",
+            selectedAiModel = prefs[Keys.SELECTED_AI_MODEL]
+                ?.takeUnless { it in setOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash") }
+                ?: "gemini-3.5-flash-lite",
             alarmEnabled = prefs[Keys.ALARM_ENABLED] ?: false,
             alarmHour = prefs[Keys.ALARM_HOUR] ?: 20,
             alarmMinute = prefs[Keys.ALARM_MINUTE] ?: 0,
             monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0L,
             googleWebClientId = prefs[Keys.GOOGLE_WEB_CLIENT_ID] ?: "",
             lightTheme = prefs[Keys.LIGHT_THEME] ?: false,
-            quickIcons = List(4) { i -> prefs[Keys.quickIcon(i)] ?: "" },
-            quickColors = List(4) { i -> prefs[Keys.quickColor(i)] ?: 0L }
+            logoEmoji = prefs[Keys.LOGO_EMOJI] ?: "",
+            logoColor = prefs[Keys.LOGO_COLOR] ?: 0L,
+            logoPhoto = prefs[Keys.LOGO_PHOTO] ?: ""
         )
     }
 
@@ -114,7 +118,7 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveAiConfig(apiKey: String, model: String) {
         context.dataStore.edit {
             it[Keys.GEMINI_API_KEY] = apiKey.trim()
-            it[Keys.SELECTED_AI_MODEL] = model.trim().ifEmpty { "gemini-2.5-flash" }
+            it[Keys.SELECTED_AI_MODEL] = model.trim().ifEmpty { "gemini-3.5-flash-lite" }
         }
     }
 
@@ -122,10 +126,11 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.LIGHT_THEME] = light }
     }
 
-    suspend fun saveQuickIcon(index: Int, emoji: String, color: Long) {
+    suspend fun saveLogo(emoji: String, color: Long, photo: String) {
         context.dataStore.edit {
-            it[Keys.quickIcon(index)] = emoji
-            it[Keys.quickColor(index)] = color
+            it[Keys.LOGO_EMOJI] = emoji
+            it[Keys.LOGO_COLOR] = color
+            it[Keys.LOGO_PHOTO] = photo
         }
     }
 

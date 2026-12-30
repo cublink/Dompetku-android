@@ -15,9 +15,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.cublink.dompetku.ui.components.SwipeToDelete
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -48,7 +53,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.IndeterminateCheckBox
@@ -119,7 +123,8 @@ fun HomeScreen(
     transactions: List<TransactionWithDetails>,
     onToggleTheme: () -> Unit,
     categories: List<CategoryEntity>,
-    onSaveQuickIcon: (Int, String, Long) -> Unit,
+    onSaveLogo: (String, Long) -> Unit,
+    onPickLogoPhoto: (Uri) -> Unit,
     onSaveCategoryIcon: (CategoryEntity, String, Long) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
     onNavigateAssets: () -> Unit,
@@ -132,16 +137,24 @@ fun HomeScreen(
     val density = LocalDensity.current.density
 
     var selectedDateStartMs by remember { mutableStateOf<Long?>(null) }
-    var editingQuick by remember { mutableStateOf<Int?>(null) }
+    var editingLogo by remember { mutableStateOf(false) }
     var editingCategoryId by remember { mutableStateOf<Long?>(null) }
 
-    editingQuick?.let { i ->
+    val logoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) onPickLogoPhoto(uri) }
+
+    if (editingLogo) {
         IconPickerDialog(
-            title = "Ubah ikon",
-            initialEmoji = settings.quickIcons[i],
-            initialColor = settings.quickColors[i],
-            onDismiss = { editingQuick = null },
-            onSave = { e, c -> onSaveQuickIcon(i, e, c); editingQuick = null }
+            title = "Ganti logo",
+            initialEmoji = settings.logoEmoji,
+            initialColor = settings.logoColor,
+            onDismiss = { editingLogo = false },
+            onSave = { e, c -> onSaveLogo(e, c); editingLogo = false },
+            onPickPhoto = {
+                editingLogo = false
+                logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
         )
     }
     categories.firstOrNull { it.id == editingCategoryId }?.let { cat ->
@@ -344,10 +357,7 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp, vertical = 20.dp)
                     ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ic_dompetku_logo),
-                            contentDescription = null,
-                            colorFilter = if (settings.lightTheme) invertFilter else null,
+                        Box(
                             modifier = Modifier
                                 .size(92.dp)
                                 .align(Alignment.CenterEnd)
@@ -357,8 +367,36 @@ fun HomeScreen(
                                     translationY = floatY
                                     cameraDistance = 12f * density
                                 }
-                                .alpha(0.24f)
-                        )
+                                .clip(CircleShape)
+                                .clickable { editingLogo = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                settings.logoPhoto.isNotBlank() -> AsyncImage(
+                                    model = settings.logoPhoto,
+                                    contentDescription = "Ganti logo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                settings.logoEmoji.isNotBlank() -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            if (settings.logoColor != 0L) Color(settings.logoColor).copy(alpha = 0.22f)
+                                            else Color.Transparent
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) { Text(settings.logoEmoji, fontSize = 52.sp) }
+                                else -> Image(
+                                    painter = painterResource(id = R.drawable.ic_dompetku_logo),
+                                    contentDescription = "Ganti logo",
+                                    colorFilter = if (settings.lightTheme) invertFilter else null,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .alpha(0.24f)
+                                )
+                            }
+                        }
 
                         Column {
                             Text(
@@ -398,9 +436,6 @@ fun HomeScreen(
                         QuickActionCell(
                             icon = Icons.Outlined.AddBox,
                             label = "CATAT MASUK",
-                            emoji = settings.quickIcons[0],
-                            colorHex = settings.quickColors[0],
-                            onLongClick = { editingQuick = 0 },
                             onClick = onQuickAddIncome,
                             modifier = Modifier.weight(1f)
                         )
@@ -408,9 +443,6 @@ fun HomeScreen(
                         QuickActionCell(
                             icon = Icons.Outlined.IndeterminateCheckBox,
                             label = "CATAT KELUAR",
-                            emoji = settings.quickIcons[1],
-                            colorHex = settings.quickColors[1],
-                            onLongClick = { editingQuick = 1 },
                             onClick = onQuickAddExpense,
                             modifier = Modifier.weight(1f)
                         )
@@ -418,9 +450,6 @@ fun HomeScreen(
                         QuickActionCell(
                             icon = Icons.Outlined.GridView,
                             label = "ASET",
-                            emoji = settings.quickIcons[2],
-                            colorHex = settings.quickColors[2],
-                            onLongClick = { editingQuick = 2 },
                             onClick = onNavigateAssets,
                             modifier = Modifier.weight(1f)
                         )
@@ -428,9 +457,6 @@ fun HomeScreen(
                         QuickActionCell(
                             icon = Icons.Outlined.Description,
                             label = "EKSPOR CSV",
-                            emoji = settings.quickIcons[3],
-                            colorHex = settings.quickColors[3],
-                            onLongClick = { editingQuick = 3 },
                             onClick = onQuickExportCsv,
                             modifier = Modifier.weight(1f)
                         )
@@ -600,11 +626,12 @@ fun HomeScreen(
             }
         } else {
             items(filteredTransactions.take(40), key = { it.transaction.id }) { item ->
-                TransactionRowCard(
-                    item = item,
-                    onDelete = { onDeleteTransaction(item.transaction) },
-                    onEditIcon = { item.category?.let { editingCategoryId = it.id } }
-                )
+                SwipeToDelete(onDelete = { onDeleteTransaction(item.transaction) }) {
+                    TransactionRowCard(
+                        item = item,
+                        onEditIcon = { item.category?.let { editingCategoryId = it.id } }
+                    )
+                }
                 HorizontalDivider(
                     color = CardBorder,
                     thickness = 0.5.dp,
@@ -615,24 +642,20 @@ fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickActionCell(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    emoji: String,
-    colorHex: Long,
-    onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
+            .clickable { onClick() }
+            .padding(vertical = 14.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CustomIcon(icon, label, emoji, colorHex)
+        Icon(icon, contentDescription = label, tint = PureWhite, modifier = Modifier.size(20.dp))
         Spacer(Modifier.height(6.dp))
         Text(
             text = label,
@@ -702,11 +725,14 @@ private fun MiniSparkline(upward: Boolean) {
 @Composable
 fun TransactionRowCard(
     item: TransactionWithDetails,
-    onDelete: () -> Unit,
     onEditIcon: () -> Unit = {}
 ) {
     val tx = item.transaction
-    val isIncome = tx.type == TransactionType.INCOME
+    val sign = when (tx.type) {
+        TransactionType.INCOME -> "+"
+        TransactionType.EXPENSE -> "-"
+        TransactionType.TRANSFER -> "⇄ "
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -738,18 +764,10 @@ fun TransactionRowCard(
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            text = "${if (isIncome) "+" else "-"}${CurrencyFormatter.formatRupiah(tx.amount)}",
+            text = "$sign${CurrencyFormatter.formatRupiah(tx.amount)}",
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = PureWhite
         )
-        IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-            Icon(
-                Icons.Outlined.Delete,
-                contentDescription = "Hapus",
-                tint = MutedText,
-                modifier = Modifier.size(16.dp)
-            )
-        }
     }
 }

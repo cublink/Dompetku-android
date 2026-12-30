@@ -68,6 +68,9 @@ import coil.compose.AsyncImage
 import com.cublink.dompetku.BuildConfig
 import com.cublink.dompetku.data.local.AvailableAiModels
 import com.cublink.dompetku.data.local.UserSettings
+import com.cublink.dompetku.data.local.entity.CategoryEntity
+import com.cublink.dompetku.data.model.TransactionType
+import com.cublink.dompetku.ui.components.CategorySection
 import com.cublink.dompetku.ui.theme.CardBorder
 import com.cublink.dompetku.ui.theme.CharcoalSurface
 import com.cublink.dompetku.ui.theme.MutedText
@@ -88,7 +91,11 @@ fun SettingsScreen(
     onSignInGoogle: () -> Unit,
     onSaveAlarmConfig: (Boolean, Int, Int) -> Unit,
     onSignOut: () -> Unit,
-    onToggleTheme: (Boolean) -> Unit
+    onToggleTheme: (Boolean) -> Unit,
+    categories: List<CategoryEntity>,
+    onAddCategory: (String, TransactionType, Long) -> Unit,
+    onDeleteCategory: (CategoryEntity) -> Unit,
+    onSaveCategoryIcon: (CategoryEntity, String, Long) -> Unit
 ) {
     val context = LocalContext.current
     var activeDialog by remember { mutableStateOf(ActiveSettingsDialog.NONE) }
@@ -214,6 +221,12 @@ fun SettingsScreen(
                     },
                     onClick = { activeDialog = ActiveSettingsDialog.GOOGLE }
                 )
+            }
+        }
+
+        item {
+            SettingsGroupCard(title = "Kategori Transaksi") {
+                CategorySection(categories, onAddCategory, onDeleteCategory, onSaveCategoryIcon)
             }
         }
 

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
@@ -40,7 +41,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -61,9 +62,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.cublink.dompetku.data.local.entity.AssetEntity
-import com.cublink.dompetku.data.local.entity.CategoryEntity
 import com.cublink.dompetku.data.model.AssetType
-import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.util.CurrencyFormatter
 
 private val assetColors = listOf(0xFF10B981L, 0xFF3B82F6L, 0xFF8B5CF6L, 0xFFF59E0BL, 0xFFEC4899L, 0xFF14B8A6L)
@@ -72,15 +71,13 @@ private val assetColors = listOf(0xFF10B981L, 0xFF3B82F6L, 0xFF8B5CF6L, 0xFFF59E
 @Composable
 fun AssetsScreen(
     assets: List<AssetEntity>,
-    categories: List<CategoryEntity>,
     onSaveAsset: (AssetEntity?, String, AssetType, Long, Uri?, Long) -> Unit,
     onDeleteAsset: (AssetEntity) -> Unit,
-    onAddCategory: (String, TransactionType, Long) -> Unit,
-    onDeleteCategory: (CategoryEntity) -> Unit
+    onTransfer: (Long, Long, Long, String) -> Unit
 ) {
     var editingAsset by remember { mutableStateOf<AssetEntity?>(null) }
     var showAssetDialog by remember { mutableStateOf(false) }
-    var showCategoryDialog by remember { mutableStateOf(false) }
+    var showTransfer by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -114,6 +111,14 @@ fun AssetsScreen(
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
                     Text("Aset")
+                }
+            }
+        }
+
+        if (assets.size > 1) {
+            item {
+                OutlinedButton(onClick = { showTransfer = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("⇄  Transfer Antar Aset")
                 }
             }
         }
@@ -194,89 +199,6 @@ fun AssetsScreen(
             }
         }
 
-        item {
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Kategori Transaksi",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                )
-                TextButton(onClick = { showCategoryDialog = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Tambah Kategori")
-                }
-            }
-        }
-
-        item {
-            Text(
-                "Pengeluaran",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                categories.filter { it.type == TransactionType.EXPENSE }.forEach { cat ->
-                    InputChip(
-                        selected = false,
-                        onClick = {},
-                        label = { Text(cat.name) },
-                        trailingIcon = if (!cat.isDefault) {
-                            {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Hapus",
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable { onDeleteCategory(cat) }
-                                )
-                            }
-                        } else null
-                    )
-                }
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Sumber Pemasukan",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                categories.filter { it.type == TransactionType.INCOME }.forEach { cat ->
-                    InputChip(
-                        selected = false,
-                        onClick = {},
-                        label = { Text(cat.name) },
-                        trailingIcon = if (!cat.isDefault) {
-                            {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Hapus",
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clickable { onDeleteCategory(cat) }
-                                )
-                            }
-                        } else null
-                    )
-                }
-            }
-        }
     }
 
     if (showAssetDialog) {
@@ -290,12 +212,13 @@ fun AssetsScreen(
         )
     }
 
-    if (showCategoryDialog) {
-        AddCategoryDialog(
-            onDismiss = { showCategoryDialog = false },
-            onSave = { name, type ->
-                onAddCategory(name, type, assetColors.random())
-                showCategoryDialog = false
+    if (showTransfer) {
+        TransferDialog(
+            assets = assets,
+            onDismiss = { showTransfer = false },
+            onTransfer = { from, to, amount, note ->
+                onTransfer(from, to, amount, note)
+                showTransfer = false
             }
         )
     }
@@ -415,44 +338,63 @@ private fun AssetEditDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddCategoryDialog(
+private fun TransferDialog(
+    assets: List<AssetEntity>,
     onDismiss: () -> Unit,
-    onSave: (String, TransactionType) -> Unit
+    onTransfer: (Long, Long, Long, String) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf(TransactionType.EXPENSE) }
+    var fromId by remember { mutableLongStateOf(assets[0].id) }
+    var toId by remember { mutableLongStateOf(assets[1].id) }
+    var amountStr by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    val amount = amountStr.toLongOrNull() ?: 0L
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Tambah Kategori Baru") },
+        title = { Text("Transfer Antar Aset") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TransactionType.entries.forEach { t ->
-                        FilterChip(
-                            selected = type == t,
-                            onClick = { type = t },
-                            label = { Text(t.label) }
-                        )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Dari" to fromId, "Ke" to toId).forEach { (label, selected) ->
+                    Text(label, style = MaterialTheme.typography.labelMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        assets.forEach { a ->
+                            FilterChip(
+                                selected = selected == a.id,
+                                onClick = { if (label == "Dari") fromId = a.id else toId = a.id },
+                                label = { Text(a.name) }
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nama Kategori") },
+                    value = amountStr,
+                    onValueChange = { amountStr = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Nominal (Rp)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Catatan (opsional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (fromId == toId) Text("Aset asal dan tujuan harus berbeda.", color = MaterialTheme.colorScheme.error)
             }
         },
         confirmButton = {
-            Button(onClick = { if (name.isNotBlank()) onSave(name, type) }) {
-                Text("Tambah")
-            }
+            Button(
+                enabled = fromId != toId && amount > 0L,
+                onClick = { onTransfer(fromId, toId, amount, note.trim()) }
+            ) { Text("Transfer") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
 }

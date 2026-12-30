@@ -31,16 +31,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AddCard
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PieChartOutline
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FloatingActionButton
@@ -229,28 +228,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         SpeedDialRow(
-                            label = "Scan Struk AI",
-                            icon = { Icon(Icons.Rounded.CameraAlt, contentDescription = null) },
-                            onClick = {
-                                fabExpanded = false
-                                sheetType = TransactionType.EXPENSE
-                                sheetMode = InputModeTab.AI_RECEIPT
-                                showTxSheet = true
-                            }
-                        )
-                        SpeedDialRow(
-                            label = "Suara / Teks AI",
-                            icon = { Icon(Icons.Rounded.Mic, contentDescription = null) },
-                            onClick = {
-                                fabExpanded = false
-                                sheetType = TransactionType.EXPENSE
-                                sheetMode = InputModeTab.AI_TEXT_VOICE
-                                showTxSheet = true
-                            }
-                        )
-                        SpeedDialRow(
                             label = "Catat Pemasukan",
-                            icon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
+                            icon = { Icon(Icons.Rounded.AddCard, contentDescription = null) },
                             onClick = {
                                 fabExpanded = false
                                 sheetType = TransactionType.INCOME
@@ -260,7 +239,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         )
                         SpeedDialRow(
                             label = "Catat Pengeluaran",
-                            icon = { Icon(Icons.Rounded.ArrowUpward, contentDescription = null) },
+                            icon = { Icon(Icons.Rounded.ShoppingBag, contentDescription = null) },
                             onClick = {
                                 fabExpanded = false
                                 sheetType = TransactionType.EXPENSE
@@ -273,6 +252,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
 
                 FloatingActionButton(
                     onClick = { fabExpanded = !fabExpanded },
+                    shape = CircleShape,
                     containerColor = PureWhite,
                     contentColor = ObsidianBg
                 ) {
@@ -308,7 +288,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         transactions = transactions,
                         onToggleTheme = { vm.setLightTheme(!settings.lightTheme) },
                         categories = categories,
-                        onSaveQuickIcon = { i, emoji, color -> vm.saveQuickIcon(i, emoji, color) },
+                        onSaveLogo = { emoji, color -> vm.saveLogo(emoji, color) },
+                        onPickLogoPhoto = { vm.saveLogoPhoto(it) },
                         onSaveCategoryIcon = { c, emoji, color -> vm.saveCategoryIcon(c, emoji, color) },
                         onDeleteTransaction = { vm.deleteTransaction(it) },
                         onNavigateAssets = { selectedTab = 1 },
@@ -329,13 +310,11 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                     )
                     1 -> AssetsScreen(
                         assets = assets,
-                        categories = categories,
                         onSaveAsset = { existing, name, type, balance, photoUri, colorHex ->
                             vm.saveAsset(existing, name, type, balance, photoUri, colorHex)
                         },
                         onDeleteAsset = { vm.deleteAsset(it) },
-                        onAddCategory = { name, type, colorHex -> vm.addCategory(name, type, colorHex) },
-                        onDeleteCategory = { vm.deleteCategory(it) }
+                        onTransfer = { from, to, amount, note -> vm.transfer(from, to, amount, note) }
                     )
                     2 -> BudgetScreen(
                         monthlyBudget = settings.monthlyBudget,
@@ -357,7 +336,11 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         onSignInGoogle = { vm.signInWithGoogle(context) },
                         onSaveAlarmConfig = { en, h, min -> vm.saveAlarmConfig(en, h, min) },
                         onSignOut = { vm.signOut() },
-                        onToggleTheme = { vm.setLightTheme(it) }
+                        onToggleTheme = { vm.setLightTheme(it) },
+                        categories = categories,
+                        onAddCategory = { name, type, color -> vm.addCategory(name, type, color) },
+                        onDeleteCategory = { vm.deleteCategory(it) },
+                        onSaveCategoryIcon = { c, emoji, color -> vm.saveCategoryIcon(c, emoji, color) }
                     )
                 }
             }
@@ -374,8 +357,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
             onDismiss = { showTxSheet = false },
             onParseTextOrVoice = { input, type -> vm.parseTextOrVoice(input, type) },
             onParseReceipt = { uri -> vm.parseReceiptImage(uri) },
-            onSave = { type, amount, assetId, categoryId, note, ts, receiptUri, source ->
-                vm.recordTransaction(type, amount, assetId, categoryId, note, ts, receiptUri, source)
+            onSave = { drafts ->
+                vm.recordTransactions(drafts)
                 showTxSheet = false
             },
             onMessage = { vm.emitMessage(it) }
@@ -391,15 +374,15 @@ private fun SpeedDialRow(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = CharcoalSurface,
+            shape = CircleShape,
+            color = PureWhite,
             tonalElevation = 2.dp
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.SemiBold,
-                    color = PureWhite
+                    color = ObsidianBg
                 ),
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             )
@@ -407,8 +390,9 @@ private fun SpeedDialRow(
         Spacer(Modifier.width(8.dp))
         SmallFloatingActionButton(
             onClick = onClick,
-            containerColor = CharcoalSurface,
-            contentColor = PureWhite
+            shape = CircleShape,
+            containerColor = PureWhite,
+            contentColor = ObsidianBg
         ) {
             icon()
         }

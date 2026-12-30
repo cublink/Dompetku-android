@@ -20,6 +20,10 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    System.getenv("DEBUG_KEYSTORE")?.let { path ->
+        signingConfigs.getByName("debug").storeFile = file(path)
+    }
+
     buildTypes {
         debug {
             // Build uji coba dipasang berdampingan dengan versi lama, data lama aman

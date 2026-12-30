@@ -16,6 +16,7 @@ import com.cublink.dompetku.data.local.entity.TransactionEntity
 import com.cublink.dompetku.data.local.entity.TransactionWithDetails
 import com.cublink.dompetku.data.model.AssetType
 import com.cublink.dompetku.data.model.TransactionSource
+import com.cublink.dompetku.data.model.TransactionDraft
 import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.service.ParsedTransactionResult
 import com.cublink.dompetku.service.ReportExporter
@@ -170,28 +171,24 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun recordTransaction(
-        type: TransactionType,
-        amount: Long,
-        assetId: Long,
-        categoryId: Long?,
-        note: String,
-        timestamp: Long,
-        receiptPhotoUri: String? = null,
-        source: TransactionSource = TransactionSource.MANUAL
-    ) {
+    fun recordTransactions(drafts: List<TransactionDraft>) {
         viewModelScope.launch {
-            repo.recordTransaction(
-                type = type,
-                amount = amount,
-                assetId = assetId,
-                categoryId = categoryId,
-                note = note,
-                timestamp = timestamp,
-                receiptPhotoUri = receiptPhotoUri,
-                source = source
+            repo.recordAll(drafts)
+            emitMessage(
+                if (drafts.size == 1) "${drafts[0].type.label} berhasil dicatat!"
+                else "${drafts.size} transaksi berhasil dicatat!"
             )
-            emitMessage("${type.label} berhasil dicatat!")
+        }
+    }
+
+    fun transfer(fromId: Long, toId: Long, amount: Long, note: String) {
+        viewModelScope.launch {
+            val from = assets.value.firstOrNull { it.id == fromId } ?: return@launch
+            val to = assets.value.firstOrNull { it.id == toId } ?: return@launch
+            if (fromId == toId || amount <= 0L) return@launch
+            val route = "${from.name} → ${to.name}"
+            repo.transfer(fromId, toId, amount, if (note.isBlank()) route else "$route · $note")
+            emitMessage("Transfer $route berhasil")
         }
     }
 
@@ -202,11 +199,11 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    suspend fun parseTextOrVoice(input: String, typeHint: TransactionType): ParsedTransactionResult {
+    suspend fun parseTextOrVoice(input: String, typeHint: TransactionType): List<ParsedTransactionResult> {
         _isBusy.value = true
         return try {
             val s = settings.value
-            val catNames = categories.value.filter { it.type == typeHint }.map { it.name }
+            val catNames = categories.value.map { it.name }.distinct()
             val assetNames = assets.value.map { it.name }
             aiService.parseTextOrVoice(
                 input = input,
@@ -220,7 +217,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    suspend fun parseReceiptImage(uri: Uri): Result<ParsedTransactionResult> {
+    suspend fun parseReceiptImage(uri: Uri): Result<List<ParsedTransactionResult>> {
         _isBusy.value = true
         return try {
             val s = settings.value
@@ -249,8 +246,16 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { settingsStore.saveLightTheme(light) }
     }
 
-    fun saveQuickIcon(index: Int, emoji: String, color: Long) {
-        viewModelScope.launch { settingsStore.saveQuickIcon(index, emoji, color) }
+    fun saveLogo(emoji: String, color: Long) {
+        viewModelScope.launch { settingsStore.saveLogo(emoji, color, "") }
+    }
+
+    fun saveLogoPhoto(uri: Uri) {
+        viewModelScope.launch {
+            val path = copyUriToInternalAssetPhoto(uri)
+            if (path != null) settingsStore.saveLogo("", 0L, path)
+            else emitMessage("Gagal membaca foto")
+        }
     }
 
     fun saveCategoryIcon(category: CategoryEntity, emoji: String, color: Long) {

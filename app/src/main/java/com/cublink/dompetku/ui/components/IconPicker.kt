@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -64,7 +65,8 @@ fun IconPickerDialog(
     initialEmoji: String,
     initialColor: Long,
     onDismiss: () -> Unit,
-    onSave: (String, Long) -> Unit
+    onSave: (String, Long) -> Unit,
+    onPickPhoto: (() -> Unit)? = null
 ) {
     var emoji by remember { mutableStateOf(initialEmoji) }
     var color by remember { mutableLongStateOf(initialColor) }
@@ -73,7 +75,10 @@ fun IconPickerDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, color = PureWhite) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (onPickPhoto != null) {
+                    TextButton(onClick = onPickPhoto) { Text("📷  Pilih foto dari galeri") }
+                }
                 OutlinedTextField(
                     value = emoji,
                     onValueChange = { typed ->

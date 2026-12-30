@@ -69,9 +69,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +92,7 @@ import androidx.core.content.FileProvider
 import com.cublink.dompetku.data.local.entity.AssetEntity
 import com.cublink.dompetku.data.local.entity.CategoryEntity
 import com.cublink.dompetku.data.model.AssetType
+import com.cublink.dompetku.data.model.TransactionDraft
 import com.cublink.dompetku.data.model.TransactionSource
 import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.service.ParsedTransactionResult
@@ -106,7 +109,7 @@ import java.util.Calendar
 enum class InputModeTab(val label: String) {
     MANUAL("Manual"),
     AI_TEXT_VOICE("Teks / Suara"),
-    AI_RECEIPT("Scan Struk AI")
+    AI_RECEIPT("Scan Struk / Produk")
 }
 
 private fun categoryIconFor(name: String): ImageVector {
@@ -142,18 +145,9 @@ fun TransactionSheet(
     categories: List<CategoryEntity>,
     isBusy: Boolean,
     onDismiss: () -> Unit,
-    onParseTextOrVoice: suspend (String, TransactionType) -> ParsedTransactionResult,
-    onParseReceipt: suspend (Uri) -> Result<ParsedTransactionResult>,
-    onSave: (
-        type: TransactionType,
-        amount: Long,
-        assetId: Long,
-        categoryId: Long?,
-        note: String,
-        timestamp: Long,
-        receiptUri: String?,
-        source: TransactionSource
-    ) -> Unit,
+    onParseTextOrVoice: suspend (String, TransactionType) -> List<ParsedTransactionResult>,
+    onParseReceipt: suspend (Uri) -> Result<List<ParsedTransactionResult>>,
+    onSave: (List<TransactionDraft>) -> Unit,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -178,25 +172,88 @@ fun TransactionSheet(
     }
 
     var selectedAssetId by remember(uniqueAssets) { mutableLongStateOf(uniqueAssets.firstOrNull()?.id ?: 0L) }
-    var selectedCategoryId by remember(filteredCategories) {
-        mutableLongStateOf(filteredCategories.firstOrNull()?.id ?: 0L)
+    var pickedCategoryId by remember { mutableLongStateOf(0L) }
+    val selectedCategoryId = filteredCategories.firstOrNull { it.id == pickedCategoryId }?.id
+        ?: filteredCategories.firstOrNull()?.id ?: 0L
+
+    val drafts = remember { mutableStateListOf<TransactionDraft>() }
+    var estimated by remember { mutableStateOf(false) }
+
+    fun categoryIdFor(type: TransactionType, hint: String): Long? {
+        val sameType = categories.filter { it.type == type }
+        return (sameType.firstOrNull { it.name.equals(hint, ignoreCase = true) } ?: sameType.firstOrNull())?.id
     }
 
-    fun applyParsedResult(res: ParsedTransactionResult, txSource: TransactionSource) {
-        txType = res.type
-        if (res.amount > 0L) amountStr = res.amount.toString()
-        if (res.note.isNotBlank()) note = res.note
-        source = txSource
+    fun applyParsedResults(list: List<ParsedTransactionResult>, txSource: TransactionSource, photo: String?) {
+        val single = list.singleOrNull()
+        if (single != null && drafts.isEmpty()) {
+            txType = single.type
+            if (single.amount > 0L) amountStr = single.amount.toString()
+            if (single.note.isNotBlank()) note = single.note
+            source = txSource
+            estimated = single.estimated
+            categoryIdFor(single.type, single.categoryHint)?.let { pickedCategoryId = it }
+            uniqueAssets.firstOrNull { it.name.equals(single.assetHint, ignoreCase = true) }
+                ?.let { selectedAssetId = it.id }
+        } else {
+            list.filter { it.amount > 0L }.forEach { res ->
+                drafts.add(
+                    TransactionDraft(
+                        type = res.type,
+                        amount = res.amount,
+                        assetId = uniqueAssets.firstOrNull { it.name.equals(res.assetHint, ignoreCase = true) }?.id
+                            ?: selectedAssetId,
+                        categoryId = categoryIdFor(res.type, res.categoryHint),
+                        note = res.note,
+                        timestamp = timestampMs,
+                        receiptUri = photo,
+                        source = txSource,
+                        estimated = res.estimated
+                    )
+                )
+            }
+        }
+        onMessage(
+            if (list.any { it.estimated }) "Harga masih perkiraan, cek dulu sebelum simpan"
+            else if (list.first().usedAi) "Berhasil diekstrak dengan AI!"
+            else "Berhasil diekstrak (Mode Lokal)"
+        )
+    }
 
-        val matchedCat = categories
-            .filter { it.type == res.type }
-            .firstOrNull { it.name.equals(res.categoryHint, ignoreCase = true) }
-        if (matchedCat != null) selectedCategoryId = matchedCat.id
+    fun currentDraft(): TransactionDraft? {
+        val amount = amountStr.toLongOrNull() ?: 0L
+        if (amount <= 0L || selectedAssetId == 0L) return null
+        return TransactionDraft(
+            type = txType,
+            amount = amount,
+            assetId = selectedAssetId,
+            categoryId = selectedCategoryId.takeIf { it != 0L },
+            note = note.trim(),
+            timestamp = timestampMs,
+            receiptUri = receiptUri?.toString(),
+            source = source,
+            estimated = estimated
+        )
+    }
 
-        val matchedAsset = uniqueAssets.firstOrNull { it.name.equals(res.assetHint, ignoreCase = true) }
-        if (matchedAsset != null) selectedAssetId = matchedAsset.id
+    fun clearForm() {
+        amountStr = ""
+        note = ""
+        receiptUri = null
+        source = TransactionSource.MANUAL
+        estimated = false
+    }
 
-        onMessage(if (res.usedAi) "Berhasil diekstrak dengan AI!" else "Berhasil diekstrak (Mode Lokal)")
+    fun readPhotos(uris: List<Uri>) {
+        scope.launch {
+            uris.forEach { uri ->
+                if (uris.size == 1) receiptUri = uri
+                onParseReceipt(uri).fold(
+                    onSuccess = { applyParsedResults(it, TransactionSource.AI_RECEIPT, uri.toString()) },
+                    onFailure = { onMessage(it.localizedMessage ?: "Gagal membaca foto") }
+                )
+            }
+        }
     }
 
     val voiceLauncher = rememberLauncherForActivityResult(
@@ -209,25 +266,16 @@ fun TransactionSheet(
             if (!spoken.isNullOrBlank()) {
                 aiPromptText = spoken
                 scope.launch {
-                    val res = onParseTextOrVoice(spoken, txType)
-                    applyParsedResult(res, TransactionSource.AI_VOICE)
+                    applyParsedResults(onParseTextOrVoice(spoken, txType), TransactionSource.AI_VOICE, null)
                 }
             }
         }
     }
 
     val galleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            receiptUri = uri
-            scope.launch {
-                onParseReceipt(uri).fold(
-                    onSuccess = { applyParsedResult(it, TransactionSource.AI_RECEIPT) },
-                    onFailure = { onMessage(it.localizedMessage ?: "Gagal scan struk") }
-                )
-            }
-        }
+        contract = ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris ->
+        if (uris.isNotEmpty()) readPhotos(uris)
     }
 
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -235,15 +283,7 @@ fun TransactionSheet(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
         val uri = tempCameraUri
-        if (success && uri != null) {
-            receiptUri = uri
-            scope.launch {
-                onParseReceipt(uri).fold(
-                    onSuccess = { applyParsedResult(it, TransactionSource.AI_RECEIPT) },
-                    onFailure = { onMessage(it.localizedMessage ?: "Gagal scan struk") }
-                )
-            }
-        }
+        if (success && uri != null) readPhotos(listOf(uri))
     }
 
     fun launchCameraSafely() {
@@ -293,13 +333,11 @@ fun TransactionSheet(
 
             // Toggle Pemasukan / Pengeluaran
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TransactionType.entries.forEach { t ->
+                listOf(TransactionType.INCOME, TransactionType.EXPENSE).forEach { t ->
                     FilterChip(
                         selected = txType == t,
                         onClick = {
                             txType = t
-                            val firstCat = categories.firstOrNull { it.type == t }
-                            if (firstCat != null) selectedCategoryId = firstCat.id
                         },
                         colors = chipColors,
                         border = FilterChipDefaults.filterChipBorder(
@@ -324,6 +362,10 @@ fun TransactionSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (estimated) {
+                Text("Harga perkiraan pasaran, sesuaikan dengan yang kamu bayar.", color = MutedText, fontSize = 12.sp)
+            }
+
             // Kategori / Sumber Pemasukan dengan ikon
             Text(
                 text = if (txType == TransactionType.INCOME) "Sumber Pemasukan" else "Kategori Pengeluaran",
@@ -337,7 +379,7 @@ fun TransactionSheet(
                 filteredCategories.forEach { cat ->
                     FilterChip(
                         selected = selectedCategoryId == cat.id,
-                        onClick = { selectedCategoryId = cat.id },
+                        onClick = { pickedCategoryId = cat.id },
                         colors = chipColors,
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
@@ -466,7 +508,7 @@ fun TransactionSheet(
                     OutlinedTextField(
                         value = aiPromptText,
                         onValueChange = { aiPromptText = it },
-                        label = { Text("Ketik atau ucapkan (mis. beli kopi 25rb cash)") },
+                        label = { Text("Boleh banyak, pisahkan per baris: kopi 25rb") },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -496,8 +538,7 @@ fun TransactionSheet(
                             colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = ObsidianBg),
                             onClick = {
                                 scope.launch {
-                                    val res = onParseTextOrVoice(aiPromptText, txType)
-                                    applyParsedResult(res, TransactionSource.AI_TEXT)
+                                    applyParsedResults(onParseTextOrVoice(aiPromptText, txType), TransactionSource.AI_TEXT, null)
                                 }
                             },
                             modifier = Modifier.weight(1f)
@@ -534,7 +575,7 @@ fun TransactionSheet(
                     ) {
                         Icon(Icons.Outlined.CameraAlt, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Kamera Struk", color = PureWhite)
+                        Text("Foto", color = PureWhite)
                     }
                     Button(
                         enabled = !isBusy,
@@ -598,32 +639,76 @@ fun TransactionSheet(
                     ) {
                         Icon(Icons.Outlined.ReceiptLong, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Scan Struk AI", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Foto Struk/Produk", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
 
-            Button(
+            OutlinedButton(
                 onClick = {
-                    val amount = amountStr.toLongOrNull() ?: 0L
-                    if (amount <= 0L) {
+                    val draft = currentDraft()
+                    if (draft == null) {
+                        onMessage("Isi nominal & aset dulu")
+                    } else {
+                        drafts.add(draft)
+                        clearForm()
+                    }
+                },
+                border = BorderStroke(1.dp, CardBorder),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("+ Tambah ke daftar (input banyak)", color = PureWhite)
+            }
+
+            drafts.forEachIndexed { index, draft ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                // Ketuk untuk edit: kembalikan ke formulir
+                                currentDraft()?.let { drafts.add(it) }
+                                drafts.removeAt(index)
+                                txType = draft.type
+                                amountStr = draft.amount.toString()
+                                note = draft.note
+                                selectedAssetId = draft.assetId
+                                pickedCategoryId = draft.categoryId ?: 0L
+                                timestampMs = draft.timestamp
+                                receiptUri = draft.receiptUri?.let { Uri.parse(it) }
+                                source = draft.source
+                                estimated = draft.estimated
+                            }
+                    ) {
+                        Text(
+                            draft.note.ifBlank { categories.firstOrNull { it.id == draft.categoryId }?.name ?: draft.type.label },
+                            fontSize = 13.sp,
+                            color = PureWhite
+                        )
+                        Text(
+                            "${draft.type.label} · ${CurrencyFormatter.formatRupiah(draft.amount)}" +
+                                if (draft.estimated) " (perkiraan)" else "",
+                            fontSize = 12.sp,
+                            color = MutedText
+                        )
+                    }
+                    TextButton(onClick = { drafts.removeAt(index) }) { Text("Hapus") }
+                }
+            }
+
+            Button(
+                enabled = !isBusy,
+                onClick = {
+                    val all = drafts.toList() + listOfNotNull(currentDraft())
+                    if (all.isEmpty()) {
                         onMessage("Masukkan nominal Rupiah yang valid")
-                        return@Button
+                    } else {
+                        onSave(all)
                     }
-                    if (selectedAssetId == 0L) {
-                        onMessage("Pilih sumber aset terlebih dahulu")
-                        return@Button
-                    }
-                    onSave(
-                        txType,
-                        amount,
-                        selectedAssetId,
-                        selectedCategoryId.takeIf { it != 0L },
-                        note.trim(),
-                        timestampMs,
-                        receiptUri?.toString(),
-                        source
-                    )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = ObsidianBg),
                 shape = RoundedCornerShape(14.dp),
@@ -631,7 +716,11 @@ fun TransactionSheet(
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                Text("Simpan ${txType.label}", fontWeight = FontWeight.Bold)
+                val total = drafts.size + if (currentDraft() != null) 1 else 0
+                Text(
+                    if (drafts.isEmpty()) "Simpan ${txType.label}" else "Simpan $total transaksi",
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             Spacer(Modifier.height(16.dp))
