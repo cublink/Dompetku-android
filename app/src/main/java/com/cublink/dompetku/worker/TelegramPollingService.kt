@@ -73,10 +73,11 @@ class TelegramPollingService : Service() {
 
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_dompetku_logo)
-            .setContentTitle("Dompetku Bot Aktif")
-            .setContentText("Siap menerima catatan transaksi langsung dari Telegram")
+            .setContentTitle("Dompetku Bot · Hemat Memori")
+            .setContentText("Aktif di background untuk terima & balas pesan Telegram")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(pi)
             .build()
 

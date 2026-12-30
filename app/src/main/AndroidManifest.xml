@@ -42,6 +42,7 @@
         <service
             android:name=".worker.TelegramPollingService"
             android:exported="false"
+            android:process=":telebot"
             android:foregroundServiceType="dataSync" />
 
         <receiver
