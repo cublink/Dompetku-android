@@ -7,13 +7,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,12 +39,14 @@ import androidx.compose.material.icons.rounded.Assessment
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PieChartOutline
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
@@ -63,13 +72,16 @@ import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.ui.components.InputModeTab
 import com.cublink.dompetku.ui.components.TransactionSheet
 import com.cublink.dompetku.ui.screens.AssetsScreen
+import com.cublink.dompetku.ui.screens.BudgetScreen
 import com.cublink.dompetku.ui.screens.HomeScreen
 import com.cublink.dompetku.ui.screens.LoginScreen
 import com.cublink.dompetku.ui.screens.ReportsScreen
 import com.cublink.dompetku.ui.screens.SettingsScreen
+import com.cublink.dompetku.ui.theme.CharcoalSurface
 import com.cublink.dompetku.ui.theme.DompetkuTheme
-import com.cublink.dompetku.ui.theme.ExpenseRed
-import com.cublink.dompetku.ui.theme.IncomeGreen
+import com.cublink.dompetku.ui.theme.MutedText
+import com.cublink.dompetku.ui.theme.ObsidianBg
+import com.cublink.dompetku.ui.theme.PureWhite
 import com.cublink.dompetku.ui.viewmodel.DompetkuViewModel
 
 class MainActivity : ComponentActivity() {
@@ -129,36 +141,59 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
 
     val fabRotation by animateFloatAsState(
         targetValue = if (fabExpanded) 45f else 0f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
         label = "fabRotate"
     )
 
     Scaffold(
+        containerColor = ObsidianBg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = CharcoalSurface,
+                tonalElevation = 0.dp
+            ) {
+                val navColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = PureWhite,
+                    selectedTextColor = PureWhite,
+                    unselectedIconColor = MutedText,
+                    unselectedTextColor = MutedText,
+                    indicatorColor = ObsidianBg
+                )
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
+                    colors = navColors,
                     icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                    label = { Text("Beranda") }
+                    label = { Text("Ringkasan", maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
+                    colors = navColors,
                     icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null) },
-                    label = { Text("Aset") }
+                    label = { Text("Aset", maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Rounded.Assessment, contentDescription = null) },
-                    label = { Text("Laporan") }
+                    colors = navColors,
+                    icon = { Icon(Icons.Rounded.PieChartOutline, contentDescription = null) },
+                    label = { Text("Anggaran", maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
+                    colors = navColors,
+                    icon = { Icon(Icons.Rounded.Assessment, contentDescription = null) },
+                    label = { Text("Laporan", maxLines = 1) }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
+                    colors = navColors,
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                    label = { Text("Pengaturan") }
+                    label = { Text("Pengaturan", maxLines = 1) }
                 )
             }
         },
@@ -169,8 +204,10 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
             ) {
                 AnimatedVisibility(
                     visible = fabExpanded,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 }
+                    enter = fadeIn(tween(220)) + slideInVertically(
+                        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
+                    ) { it / 2 },
+                    exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { it / 2 }
                 ) {
                     Column(
                         horizontalAlignment = Alignment.End,
@@ -198,7 +235,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         )
                         SpeedDialRow(
                             label = "Catat Pemasukan",
-                            icon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null, tint = IncomeGreen) },
+                            icon = { Icon(Icons.Rounded.ArrowDownward, contentDescription = null) },
                             onClick = {
                                 fabExpanded = false
                                 sheetType = TransactionType.INCOME
@@ -208,7 +245,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         )
                         SpeedDialRow(
                             label = "Catat Pengeluaran",
-                            icon = { Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = ExpenseRed) },
+                            icon = { Icon(Icons.Rounded.ArrowUpward, contentDescription = null) },
                             onClick = {
                                 fabExpanded = false
                                 sheetType = TransactionType.EXPENSE
@@ -221,7 +258,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
 
                 FloatingActionButton(
                     onClick = { fabExpanded = !fabExpanded },
-                    containerColor = MaterialTheme.colorScheme.primary
+                    containerColor = PureWhite,
+                    contentColor = ObsidianBg
                 ) {
                     Icon(
                         Icons.Rounded.Add,
@@ -237,7 +275,17 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Crossfade(targetState = selectedTab, label = "tabCrossfade") { tab ->
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { if (forward) it / 12 else -it / 12 }) togetherWith
+                        (fadeOut(tween(180)) +
+                            slideOutHorizontally(tween(180)) { if (forward) -it / 12 else it / 12 })
+                },
+                label = "smoothTabTransition"
+            ) { tab ->
                 when (tab) {
                     0 -> HomeScreen(
                         settings = settings,
@@ -245,7 +293,21 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         transactions = transactions,
                         onSyncTelegram = { vm.syncTelegramNow() },
                         onDeleteTransaction = { vm.deleteTransaction(it) },
-                        onNavigateAssets = { selectedTab = 1 }
+                        onNavigateAssets = { selectedTab = 1 },
+                        onNavigateBudget = { selectedTab = 2 },
+                        onQuickAddIncome = {
+                            sheetType = TransactionType.INCOME
+                            sheetMode = InputModeTab.MANUAL
+                            showTxSheet = true
+                        },
+                        onQuickAddExpense = {
+                            sheetType = TransactionType.EXPENSE
+                            sheetMode = InputModeTab.MANUAL
+                            showTxSheet = true
+                        },
+                        onQuickExportCsv = {
+                            vm.exportReportCsv(context, "Semua Transaksi", transactions)
+                        }
                     )
                     1 -> AssetsScreen(
                         assets = assets,
@@ -257,12 +319,17 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         onAddCategory = { name, type, colorHex -> vm.addCategory(name, type, colorHex) },
                         onDeleteCategory = { vm.deleteCategory(it) }
                     )
-                    2 -> ReportsScreen(
+                    2 -> BudgetScreen(
+                        monthlyBudget = settings.monthlyBudget,
+                        transactions = transactions,
+                        onSaveBudget = { vm.saveMonthlyBudget(it) }
+                    )
+                    3 -> ReportsScreen(
                         transactions = transactions,
                         onExportPdf = { label, list -> vm.exportReportPdf(context, label, list) },
                         onExportCsv = { label, list -> vm.exportReportCsv(context, label, list) }
                     )
-                    3 -> SettingsScreen(
+                    4 -> SettingsScreen(
                         settings = settings,
                         onSaveAiConfig = { k, m -> vm.saveAiConfig(k, m) },
                         onSaveTelegramConfig = { t, c, auto, notify -> vm.saveTelegramConfig(t, c, auto, notify) },
@@ -303,18 +370,25 @@ private fun SpeedDialRow(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            tonalElevation = 4.dp,
-            shadowElevation = 2.dp
+            shape = RoundedCornerShape(8.dp),
+            color = CharcoalSurface,
+            tonalElevation = 2.dp
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    color = PureWhite
+                ),
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             )
         }
         Spacer(Modifier.width(8.dp))
-        SmallFloatingActionButton(onClick = onClick) {
+        SmallFloatingActionButton(
+            onClick = onClick,
+            containerColor = CharcoalSurface,
+            contentColor = PureWhite
+        ) {
             icon()
         }
     }

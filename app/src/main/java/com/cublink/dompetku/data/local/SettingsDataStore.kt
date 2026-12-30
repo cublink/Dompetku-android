@@ -29,7 +29,8 @@ data class UserSettings(
     val lastTelegramUpdateId: Long = 0L,
     val alarmEnabled: Boolean = false,
     val alarmHour: Int = 20,
-    val alarmMinute: Int = 0
+    val alarmMinute: Int = 0,
+    val monthlyBudget: Long = 0L
 )
 
 object AvailableAiModels {
@@ -59,6 +60,7 @@ class SettingsDataStore(private val context: Context) {
         val ALARM_ENABLED = booleanPreferencesKey("alarm_enabled")
         val ALARM_HOUR = intPreferencesKey("alarm_hour")
         val ALARM_MINUTE = intPreferencesKey("alarm_minute")
+        val MONTHLY_BUDGET = longPreferencesKey("monthly_budget")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -77,7 +79,8 @@ class SettingsDataStore(private val context: Context) {
             lastTelegramUpdateId = prefs[Keys.LAST_TELEGRAM_UPDATE_ID] ?: 0L,
             alarmEnabled = prefs[Keys.ALARM_ENABLED] ?: false,
             alarmHour = prefs[Keys.ALARM_HOUR] ?: 20,
-            alarmMinute = prefs[Keys.ALARM_MINUTE] ?: 0
+            alarmMinute = prefs[Keys.ALARM_MINUTE] ?: 0,
+            monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0L
         )
     }
 
@@ -143,6 +146,12 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.ALARM_ENABLED] = enabled
             it[Keys.ALARM_HOUR] = hour
             it[Keys.ALARM_MINUTE] = minute
+        }
+    }
+
+    suspend fun saveMonthlyBudget(amount: Long) {
+        context.dataStore.edit {
+            it[Keys.MONTHLY_BUDGET] = amount.coerceAtLeast(0L)
         }
     }
 }

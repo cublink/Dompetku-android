@@ -93,17 +93,16 @@ fun LoginScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(104.dp)
+                        .size(116.dp)
                         .scale(pulse)
                         .clip(CircleShape)
-                        .background(EmeraldLight.copy(alpha = 0.2f)),
+                        .background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AccountBalanceWallet,
-                        contentDescription = null,
-                        tint = EmeraldLight,
-                        modifier = Modifier.size(56.dp)
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(id = com.cublink.dompetku.R.drawable.ic_dompetku_logo),
+                        contentDescription = "Logo Dompetku",
+                        modifier = Modifier.size(86.dp)
                     )
                 }
 

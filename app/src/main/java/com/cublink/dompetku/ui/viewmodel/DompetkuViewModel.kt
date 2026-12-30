@@ -296,6 +296,13 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun saveMonthlyBudget(amount: Long) {
+        viewModelScope.launch {
+            settingsStore.saveMonthlyBudget(amount)
+            emitMessage("Anggaran bulanan diperbarui")
+        }
+    }
+
     fun exportReportCsv(context: Context, periodLabel: String, list: List<TransactionWithDetails>) {
         val intent = ReportExporter.exportCsv(context, periodLabel, list)
         context.startActivity(intent)
