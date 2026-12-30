@@ -1,11 +1,14 @@
 package com.cublink.dompetku.ui.components
 
+import android.Manifest
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.speech.RecognizerIntent
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -186,6 +189,28 @@ fun TransactionSheet(
         }
     }
 
+    fun launchCameraSafely() {
+        try {
+            val dir = File(context.cacheDir, "receipts").apply { mkdirs() }
+            val file = File(dir, "struk_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            tempCameraUri = uri
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            onMessage("Gagal membuka kamera: ${e.localizedMessage}")
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchCameraSafely()
+        } else {
+            onMessage("Izin kamera diperlukan untuk scan struk")
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
@@ -281,11 +306,15 @@ fun TransactionSheet(
                     OutlinedButton(
                         enabled = !isBusy,
                         onClick = {
-                            val dir = File(context.cacheDir, "receipts").apply { mkdirs() }
-                            val file = File(dir, "struk_${System.currentTimeMillis()}.jpg")
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                            tempCameraUri = uri
-                            cameraLauncher.launch(uri)
+                            val hasPerm = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.CAMERA
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasPerm) {
+                                launchCameraSafely()
+                            } else {
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     ) {

@@ -33,6 +33,27 @@ class AiParserService(private val context: Context) {
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
 
+    suspend fun testConnection(apiKey: String, model: String): Result<String> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Gemini API Key masih kosong."))
+        }
+        try {
+            val bodyJson = JSONObject().apply {
+                put("contents", JSONArray().apply {
+                    put(JSONObject().apply {
+                        put("parts", JSONArray().apply {
+                            put(JSONObject().apply { put("text", "Jawab singkat: OK") })
+                        })
+                    })
+                })
+            }
+            val reply = callGemini(apiKey.trim(), model, bodyJson)
+            Result.success("AI aktif ($model): ${reply.trim().take(40)}")
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun parseTextOrVoice(
         input: String,
         apiKey: String,

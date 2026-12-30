@@ -321,8 +321,10 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                     )
                     2 -> BudgetScreen(
                         monthlyBudget = settings.monthlyBudget,
+                        categories = categories,
                         transactions = transactions,
-                        onSaveBudget = { vm.saveMonthlyBudget(it) }
+                        onSaveBudget = { vm.saveMonthlyBudget(it) },
+                        onSaveCategoryBudget = { catId, amt -> vm.updateCategoryBudget(catId, amt) }
                     )
                     3 -> ReportsScreen(
                         transactions = transactions,
@@ -332,6 +334,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                     4 -> SettingsScreen(
                         settings = settings,
                         onSaveAiConfig = { k, m -> vm.saveAiConfig(k, m) },
+                        onTestAi = { k, m -> vm.testAiConnection(k, m) },
+                        onSaveGoogleClientId = { vm.saveGoogleWebClientId(it) },
                         onSaveTelegramConfig = { t, c, auto, notify -> vm.saveTelegramConfig(t, c, auto, notify) },
                         onSyncTelegramNow = { vm.syncTelegramNow() },
                         onTestTelegram = { vm.testTelegramMessage() },

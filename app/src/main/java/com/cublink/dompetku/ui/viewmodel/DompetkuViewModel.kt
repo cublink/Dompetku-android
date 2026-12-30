@@ -20,6 +20,7 @@ import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.service.ParsedTransactionResult
 import com.cublink.dompetku.service.ReportExporter
 import com.cublink.dompetku.worker.ReminderScheduler
+import com.cublink.dompetku.worker.TelegramPollingService
 import com.cublink.dompetku.worker.TelegramSyncWorker
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -66,9 +67,11 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
 
     fun signInWithGoogle(activityContext: Context) {
         viewModelScope.launch {
-            val webClientId = app.getString(R.string.google_web_client_id)
-            if (webClientId.startsWith("YOUR_GOOGLE_WEB_CLIENT_ID")) {
-                emitMessage("Web Client ID Google belum dikonfigurasi. Gunakan Mode Lokal terlebih dahulu atau isi strings.xml.")
+            val savedId = settings.value.googleWebClientId.trim()
+            val resId = app.getString(R.string.google_web_client_id)
+            val webClientId = if (savedId.isNotBlank()) savedId else resId
+            if (webClientId.startsWith("YOUR_GOOGLE_WEB_CLIENT_ID") || webClientId.isBlank()) {
+                emitMessage("Web Client ID Google belum diisi. Isi di Pengaturan (atau Mode Lokal dahulu).")
                 return@launch
             }
             _isBusy.value = true
@@ -252,6 +255,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             settingsStore.saveTelegramConfig(botToken, chatId, autoSync, notifyOnTx)
             TelegramSyncWorker.schedule(app, autoSync)
+            TelegramPollingService.syncState(app, autoSync && botToken.isNotBlank())
             emitMessage("Pengaturan Bot Telegram disimpan")
         }
     }
@@ -300,6 +304,31 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             settingsStore.saveMonthlyBudget(amount)
             emitMessage("Anggaran bulanan diperbarui")
+        }
+    }
+
+    fun updateCategoryBudget(categoryId: Long, budget: Long) {
+        viewModelScope.launch {
+            repo.updateCategoryBudget(categoryId, budget)
+            emitMessage("Anggaran kategori disimpan")
+        }
+    }
+
+    fun saveGoogleWebClientId(clientId: String) {
+        viewModelScope.launch {
+            settingsStore.saveGoogleWebClientId(clientId)
+            emitMessage("Google Web Client ID disimpan")
+        }
+    }
+
+    fun testAiConnection(apiKey: String, model: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            aiService.testConnection(apiKey, model).fold(
+                onSuccess = { emitMessage(it) },
+                onFailure = { emitMessage("AI Gagal: ${it.localizedMessage}") }
+            )
+            _isBusy.value = false
         }
     }
 

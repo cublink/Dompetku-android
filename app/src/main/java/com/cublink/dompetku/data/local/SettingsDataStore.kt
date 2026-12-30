@@ -30,7 +30,8 @@ data class UserSettings(
     val alarmEnabled: Boolean = false,
     val alarmHour: Int = 20,
     val alarmMinute: Int = 0,
-    val monthlyBudget: Long = 0L
+    val monthlyBudget: Long = 0L,
+    val googleWebClientId: String = ""
 )
 
 object AvailableAiModels {
@@ -61,6 +62,7 @@ class SettingsDataStore(private val context: Context) {
         val ALARM_HOUR = intPreferencesKey("alarm_hour")
         val ALARM_MINUTE = intPreferencesKey("alarm_minute")
         val MONTHLY_BUDGET = longPreferencesKey("monthly_budget")
+        val GOOGLE_WEB_CLIENT_ID = stringPreferencesKey("google_web_client_id")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -80,7 +82,8 @@ class SettingsDataStore(private val context: Context) {
             alarmEnabled = prefs[Keys.ALARM_ENABLED] ?: false,
             alarmHour = prefs[Keys.ALARM_HOUR] ?: 20,
             alarmMinute = prefs[Keys.ALARM_MINUTE] ?: 0,
-            monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0L
+            monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0L,
+            googleWebClientId = prefs[Keys.GOOGLE_WEB_CLIENT_ID] ?: ""
         )
     }
 
@@ -152,6 +155,12 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveMonthlyBudget(amount: Long) {
         context.dataStore.edit {
             it[Keys.MONTHLY_BUDGET] = amount.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun saveGoogleWebClientId(clientId: String) {
+        context.dataStore.edit {
+            it[Keys.GOOGLE_WEB_CLIENT_ID] = clientId.trim()
         }
     }
 }

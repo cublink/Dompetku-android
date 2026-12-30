@@ -7,8 +7,10 @@ import com.cublink.dompetku.data.repository.DompetkuRepository
 import com.cublink.dompetku.service.AiParserService
 import com.cublink.dompetku.service.TelegramBotService
 import com.cublink.dompetku.worker.ReminderScheduler
+import com.cublink.dompetku.worker.TelegramPollingService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class DompetkuApp : Application() {
@@ -25,6 +27,10 @@ class DompetkuApp : Application() {
         ReminderScheduler.createNotificationChannel(this)
         CoroutineScope(Dispatchers.IO).launch {
             repository.ensureSeeded()
+            val s = settingsDataStore.settingsFlow.first()
+            if (s.telegramAutoSyncEnabled && s.telegramBotToken.isNotBlank()) {
+                TelegramPollingService.syncState(this@DompetkuApp, true)
+            }
         }
     }
 }

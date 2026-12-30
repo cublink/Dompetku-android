@@ -1,10 +1,15 @@
 package com.cublink.dompetku.ui.screens
 
+import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,7 +19,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,16 +38,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddBox
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.IndeterminateCheckBox
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,7 +57,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,7 +69,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,11 +105,46 @@ fun HomeScreen(
     onQuickAddExpense: () -> Unit,
     onQuickExportCsv: () -> Unit
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current.density
+
+    var selectedDateStartMs by remember { mutableStateOf<Long?>(null) }
+
     val totalWealth = assets.sumOf { it.balance }
     val animatedTotal by animateIntAsState(
         targetValue = totalWealth.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
         label = "totalWealth"
+    )
+
+    // Animasi 3D logo serigala
+    val infiniteTransition = rememberInfiniteTransition(label = "wolf3d")
+    val rotY by infiniteTransition.animateFloat(
+        initialValue = -18f,
+        targetValue = 18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "wolfRotY"
+    )
+    val rotX by infiniteTransition.animateFloat(
+        initialValue = -6f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "wolfRotX"
+    )
+    val floatY by infiniteTransition.animateFloat(
+        initialValue = -4f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "wolfFloatY"
     )
 
     val monthStart = remember {
@@ -110,18 +156,33 @@ fun HomeScreen(
         }.timeInMillis
     }
 
-    val monthIncome = transactions
-        .filter { it.transaction.timestamp >= monthStart && it.transaction.type == TransactionType.INCOME }
-        .sumOf { it.transaction.amount }
-    val monthExpense = transactions
+    val filteredTransactions = remember(transactions, selectedDateStartMs) {
+        val dayStart = selectedDateStartMs ?: return@remember transactions
+        val dayEnd = dayStart + 24L * 60 * 60 * 1000 - 1
+        transactions.filter { it.transaction.timestamp in dayStart..dayEnd }
+    }
+
+    val displayIncome = if (selectedDateStartMs != null) {
+        filteredTransactions.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount }
+    } else {
+        transactions.filter { it.transaction.timestamp >= monthStart && it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount }
+    }
+
+    val displayExpense = if (selectedDateStartMs != null) {
+        filteredTransactions.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
+    } else {
+        transactions.filter { it.transaction.timestamp >= monthStart && it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
+    }
+
+    val netMonth = displayIncome - displayExpense
+    val monthExpenseForBudget = transactions
         .filter { it.transaction.timestamp >= monthStart && it.transaction.type == TransactionType.EXPENSE }
         .sumOf { it.transaction.amount }
-    val netMonth = monthIncome - monthExpense
 
     val monthlyBudget = settings.monthlyBudget
-    val budgetRemaining = (monthlyBudget - monthExpense).coerceAtLeast(0L)
+    val budgetRemaining = (monthlyBudget - monthExpenseForBudget).coerceAtLeast(0L)
     val budgetProgressTarget = if (monthlyBudget > 0L) {
-        (monthExpense.toFloat() / monthlyBudget.toFloat()).coerceIn(0f, 1f)
+        (monthExpenseForBudget.toFloat() / monthlyBudget.toFloat()).coerceIn(0f, 1f)
     } else 0f
     val budgetProgress by animateFloatAsState(
         targetValue = budgetProgressTarget,
@@ -129,13 +190,37 @@ fun HomeScreen(
         label = "homeBudgetProgress"
     )
 
+    fun openCalendarPicker() {
+        val cal = Calendar.getInstance().apply {
+            selectedDateStartMs?.let { timeInMillis = it }
+        }
+        DatePickerDialog(
+            context,
+            { _, y, m, d ->
+                val picked = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, y)
+                    set(Calendar.MONTH, m)
+                    set(Calendar.DAY_OF_MONTH, d)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                selectedDateStartMs = picked.timeInMillis
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg),
         contentPadding = PaddingValues(bottom = 100.dp)
     ) {
-        // Top App Header sesuai referensi
+        // Top App Header
         item {
             Row(
                 modifier = Modifier
@@ -182,10 +267,10 @@ fun HomeScreen(
                         )
                     }
                     Spacer(Modifier.width(2.dp))
-                    IconButton(onClick = onNavigateBudget, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = { openCalendarPicker() }, modifier = Modifier.size(34.dp)) {
                         Icon(
-                            Icons.Outlined.Notifications,
-                            contentDescription = "Anggaran",
+                            Icons.Outlined.CalendarMonth,
+                            contentDescription = "Filter Kalender",
                             tint = PureWhite,
                             modifier = Modifier.size(20.dp)
                         )
@@ -195,7 +280,7 @@ fun HomeScreen(
             HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
         }
 
-        // Hero Saldo Card + 4 Quick Action Buttons
+        // Hero Saldo Card + Logo Serigala 3D + 4 Quick Action Buttons
         item {
             Spacer(Modifier.height(16.dp))
             Card(
@@ -216,9 +301,15 @@ fun HomeScreen(
                             painter = painterResource(id = R.drawable.ic_dompetku_logo),
                             contentDescription = null,
                             modifier = Modifier
-                                .size(96.dp)
+                                .size(92.dp)
                                 .align(Alignment.CenterEnd)
-                                .alpha(0.14f)
+                                .graphicsLayer {
+                                    rotationY = rotY
+                                    rotationX = rotX
+                                    translationY = floatY
+                                    cameraDistance = 12f * density
+                                }
+                                .alpha(0.24f)
                         )
 
                         Column {
@@ -243,8 +334,9 @@ fun HomeScreen(
                             ) { net ->
                                 val status = if (net >= 0L) "Surplus" else "Defisit"
                                 val sign = if (net >= 0L) "+" else ""
+                                val periodText = if (selectedDateStartMs != null) CurrencyFormatter.formatDateOnly(selectedDateStartMs!!) else "Bulan ini"
                                 Text(
-                                    text = "Bulan ini · $sign${CurrencyFormatter.formatRupiah(net)} ($status)",
+                                    text = "$periodText · $sign${CurrencyFormatter.formatRupiah(net)} ($status)",
                                     fontSize = 12.sp,
                                     color = MutedText
                                 )
@@ -328,15 +420,15 @@ fun HomeScreen(
                             .fillMaxWidth(budgetProgress)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(3.dp))
-                            .background(if (monthlyBudget > 0L && monthExpense > monthlyBudget) Color(0xFFEF4444) else PureWhite)
+                            .background(if (monthlyBudget > 0L && monthExpenseForBudget > monthlyBudget) Color(0xFFEF4444) else PureWhite)
                     )
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (monthlyBudget > 0L) {
-                        "Terpakai: ${CurrencyFormatter.formatRupiah(monthExpense)} dari ${CurrencyFormatter.formatRupiah(monthlyBudget)}"
+                        "Terpakai: ${CurrencyFormatter.formatRupiah(monthExpenseForBudget)} dari ${CurrencyFormatter.formatRupiah(monthlyBudget)}"
                     } else {
-                        "Ketuk untuk mengatur batas anggaran bulananmu"
+                        "Ketuk untuk mengatur anggaran total & per kategori"
                     },
                     fontSize = 11.sp,
                     color = MutedText
@@ -345,7 +437,7 @@ fun HomeScreen(
             HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
         }
 
-        // Pemasukan & Pengeluaran + Mini Sparkline
+        // Strip Pengeluaran & Pemasukan sesuai gambar terlampir
         item {
             Row(
                 modifier = Modifier
@@ -353,59 +445,47 @@ fun HomeScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("PEMASUKAN", fontSize = 11.sp, letterSpacing = 1.sp, color = MutedText)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "+${CurrencyFormatter.formatRupiah(monthIncome)}",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PureWhite
-                        )
-                    }
-                    MiniSparkline(upward = true)
+                MiniSparkline(upward = true)
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Pengeluaran:", fontSize = 12.sp, color = MutedText)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(displayExpense),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PureWhite
+                    )
                 }
 
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .width(1.dp)
-                        .height(36.dp)
+                        .height(34.dp)
                         .background(CardBorder)
                 )
 
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("PENGELUARAN", fontSize = 11.sp, letterSpacing = 1.sp, color = MutedText)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "-${CurrencyFormatter.formatRupiah(monthExpense)}",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = PureWhite
-                        )
-                    }
-                    MiniSparkline(upward = false)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Pemasukan:", fontSize = 12.sp, color = MutedText)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(displayIncome),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PureWhite
+                    )
                 }
             }
             HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
         }
 
-        // Header Transaksi
+        // Header Transaksi + Filter Kalender
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -415,15 +495,29 @@ fun HomeScreen(
                     letterSpacing = 1.4.sp,
                     color = MutedText
                 )
-                Text(
-                    text = "Total ${transactions.size}",
-                    fontSize = 12.sp,
-                    color = MutedText
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selectedDateStartMs != null) {
+                        FilterChip(
+                            selected = true,
+                            onClick = { selectedDateStartMs = null },
+                            label = { Text(CurrencyFormatter.formatDateOnly(selectedDateStartMs!!), fontSize = 11.sp) },
+                            trailingIcon = {
+                                Icon(Icons.Outlined.Close, contentDescription = "Reset tanggal", modifier = Modifier.size(14.dp))
+                            }
+                        )
+                    } else {
+                        Text(
+                            text = "Pilih Tanggal",
+                            fontSize = 12.sp,
+                            color = PureWhite,
+                            modifier = Modifier.clickable { openCalendarPicker() }
+                        )
+                    }
+                }
             }
         }
 
-        if (transactions.isEmpty()) {
+        if (filteredTransactions.isEmpty()) {
             item {
                 Column(
                     modifier = Modifier
@@ -431,7 +525,11 @@ fun HomeScreen(
                         .padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Belum ada transaksi", color = PureWhite, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (selectedDateStartMs != null) "Tidak ada transaksi di tanggal ini" else "Belum ada transaksi",
+                        color = PureWhite,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "Tekan tombol + di kanan bawah atau tombol cepat di atas untuk mulai mencatat.",
@@ -441,7 +539,7 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(transactions.take(30), key = { it.transaction.id }) { item ->
+            items(filteredTransactions.take(40), key = { it.transaction.id }) { item ->
                 TransactionRowCard(
                     item = item,
                     onDelete = { onDeleteTransaction(item.transaction) }
@@ -494,11 +592,11 @@ private fun VerticalBorder() {
 
 @Composable
 private fun MiniSparkline(upward: Boolean) {
-    Canvas(modifier = Modifier.size(width = 42.dp, height = 22.dp)) {
+    Canvas(modifier = Modifier.size(width = 44.dp, height = 24.dp)) {
         val w = size.width
         val h = size.height
         val points = if (upward) {
-            listOf(Offset(0f, h * 0.85f), Offset(w * 0.3f, h * 0.6f), Offset(w * 0.55f, h * 0.72f), Offset(w, h * 0.2f))
+            listOf(Offset(0f, h * 0.85f), Offset(w * 0.3f, h * 0.58f), Offset(w * 0.55f, h * 0.7f), Offset(w, h * 0.18f))
         } else {
             listOf(Offset(0f, h * 0.35f), Offset(w * 0.3f, h * 0.65f), Offset(w * 0.6f, h * 0.48f), Offset(w, h * 0.8f))
         }
@@ -509,7 +607,7 @@ private fun MiniSparkline(upward: Boolean) {
         drawPath(
             path = path,
             color = Color(0xFF9CA3AF),
-            style = Stroke(width = 2.5f, cap = StrokeCap.Round)
+            style = Stroke(width = 3f, cap = StrokeCap.Round)
         )
     }
 }

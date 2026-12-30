@@ -58,6 +58,8 @@ import com.cublink.dompetku.data.local.UserSettings
 fun SettingsScreen(
     settings: UserSettings,
     onSaveAiConfig: (String, String) -> Unit,
+    onTestAi: (String, String) -> Unit,
+    onSaveGoogleClientId: (String) -> Unit,
     onSaveTelegramConfig: (String, String, Boolean, Boolean) -> Unit,
     onSyncTelegramNow: () -> Unit,
     onTestTelegram: () -> Unit,
@@ -68,6 +70,7 @@ fun SettingsScreen(
 
     var geminiKey by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
     var selectedModel by remember(settings.selectedAiModel) { mutableStateOf(settings.selectedAiModel) }
+    var googleClientId by remember(settings.googleWebClientId) { mutableStateOf(settings.googleWebClientId) }
 
     var botToken by remember(settings.telegramBotToken) { mutableStateOf(settings.telegramBotToken) }
     var chatId by remember(settings.telegramChatId) { mutableStateOf(settings.telegramChatId) }
@@ -194,11 +197,52 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onSaveAiConfig(geminiKey, selectedModel) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Simpan AI")
+                        }
+                        OutlinedButton(
+                            onClick = { onTestAi(geminiKey, selectedModel) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Test Koneksi AI")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Google Web Client ID (Opsional untuk Login Google)
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Login Google (Web Client ID)", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Isi Web Client ID dari Google Cloud Console (OAuth 2.0) jika ingin mengaktifkan Sign-In akun Google penuh.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = googleClientId,
+                        onValueChange = { googleClientId = it },
+                        label = { Text("xxxx.apps.googleusercontent.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Button(
-                        onClick = { onSaveAiConfig(geminiKey, selectedModel) },
+                        onClick = { onSaveGoogleClientId(googleClientId) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Simpan Pengaturan AI")
+                        Text("Simpan Web Client ID")
                     }
                 }
             }
@@ -252,7 +296,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Sync background tiap 15 menit", style = MaterialTheme.typography.bodyMedium)
+                        Text("Bot aktif real-time (masuk langsung)", style = MaterialTheme.typography.bodyMedium)
                         Switch(checked = autoSync, onCheckedChange = { autoSync = it })
                     }
                     Button(

@@ -60,6 +60,9 @@ interface CategoryDao {
 
     @Delete
     suspend fun delete(category: CategoryEntity)
+
+    @Query("UPDATE categories SET monthlyBudget = :budget WHERE id = :categoryId")
+    suspend fun updateBudget(categoryId: Long, budget: Long)
 }
 
 @Dao

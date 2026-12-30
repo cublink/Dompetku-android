@@ -22,7 +22,7 @@ class TelegramBotService(
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
         .build()
 
     suspend fun sendMessage(botToken: String, chatId: String, text: String): Result<Unit> = withContext(Dispatchers.IO) {
@@ -73,7 +73,7 @@ class TelegramBotService(
         sendMessage(settings.telegramBotToken, settings.telegramChatId, msg)
     }
 
-    suspend fun syncIncomingMessages(): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun syncIncomingMessages(timeoutSec: Int = 0): Result<Int> = withContext(Dispatchers.IO) {
         val settings = settingsDataStore.settingsFlow.first()
         val token = settings.telegramBotToken.trim()
         val targetChatId = settings.telegramChatId.trim()
@@ -83,7 +83,7 @@ class TelegramBotService(
 
         try {
             val offset = if (settings.lastTelegramUpdateId > 0L) settings.lastTelegramUpdateId + 1 else 0L
-            val url = "https://api.telegram.org/bot$token/getUpdates?offset=$offset&limit=25"
+            val url = "https://api.telegram.org/bot$token/getUpdates?offset=$offset&limit=25&timeout=$timeoutSec"
             val request = Request.Builder().url(url).get().build()
 
             val bodyStr = client.newCall(request).execute().use { resp ->

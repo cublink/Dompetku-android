@@ -33,7 +33,7 @@ class DompetkuConverters {
 
 @Database(
     entities = [AssetEntity::class, CategoryEntity::class, TransactionEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(DompetkuConverters::class)
@@ -46,6 +46,12 @@ abstract class DompetkuDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: DompetkuDatabase? = null
 
+        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE categories ADD COLUMN monthlyBudget INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): DompetkuDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -53,6 +59,7 @@ abstract class DompetkuDatabase : RoomDatabase() {
                     DompetkuDatabase::class.java,
                     "dompetku.db"
                 )
+                    .addMigrations(MIGRATION_1_2)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)

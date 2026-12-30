@@ -117,6 +117,7 @@ class BootReceiver : BroadcastReceiver() {
                 }
                 if (s.telegramAutoSyncEnabled) {
                     TelegramSyncWorker.schedule(context, true)
+                    TelegramPollingService.syncState(context, true)
                 }
             }
         }

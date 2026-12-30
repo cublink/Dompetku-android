@@ -29,7 +29,8 @@ data class CategoryEntity(
     val type: TransactionType,
     val iconName: String = "Category",
     val colorHex: Long = 0xFF3B82F6,
-    val isDefault: Boolean = false
+    val isDefault: Boolean = false,
+    val monthlyBudget: Long = 0L
 )
 
 @Entity(
