@@ -45,6 +45,7 @@ abstract class DompetkuDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var INSTANCE: DompetkuDatabase? = null
+        private val seedMutex = kotlinx.coroutines.sync.Mutex()
 
         private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -60,14 +61,6 @@ abstract class DompetkuDatabase : RoomDatabase() {
                     "dompetku.db"
                 )
                     .addMigrations(MIGRATION_1_2)
-                    .addCallback(object : Callback() {
-                        override fun onCreate(db: SupportSQLiteDatabase) {
-                            super.onCreate(db)
-                            CoroutineScope(Dispatchers.IO).launch {
-                                getInstance(context).seedDefaults()
-                            }
-                        }
-                    })
                     .build()
                     .also { INSTANCE = it }
             }
@@ -75,8 +68,18 @@ abstract class DompetkuDatabase : RoomDatabase() {
     }
 
     suspend fun seedDefaults() {
-        val assetDao = assetDao()
-        if (assetDao.getAllOnce().isEmpty()) {
+        seedMutex.lock()
+        try {
+            // Bersihkan duplikat jika pernah terjadi dari versi sebelumnya
+            openHelper.writableDatabase.execSQL(
+                "DELETE FROM assets WHERE id NOT IN (SELECT MIN(id) FROM assets GROUP BY name, type)"
+            )
+            openHelper.writableDatabase.execSQL(
+                "DELETE FROM categories WHERE id NOT IN (SELECT MIN(id) FROM categories GROUP BY name, type)"
+            )
+
+            val assetDao = assetDao()
+            if (assetDao.getAllOnce().isEmpty()) {
             assetDao.insertAll(
                 listOf(
                     AssetEntity(
@@ -128,6 +131,9 @@ abstract class DompetkuDatabase : RoomDatabase() {
                     CategoryEntity(name = "Lainnya", type = TransactionType.EXPENSE, iconName = "Category", colorHex = 0xFF64748B, isDefault = true)
                 )
             )
+        }
+        } finally {
+            seedMutex.unlock()
         }
     }
 }

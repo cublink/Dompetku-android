@@ -336,6 +336,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         onSaveAiConfig = { k, m -> vm.saveAiConfig(k, m) },
                         onTestAi = { k, m -> vm.testAiConnection(k, m) },
                         onSaveGoogleClientId = { vm.saveGoogleWebClientId(it) },
+                        onSignInGoogle = { vm.signInWithGoogle(context) },
                         onSaveTelegramConfig = { t, c, auto, notify -> vm.saveTelegramConfig(t, c, auto, notify) },
                         onSyncTelegramNow = { vm.syncTelegramNow() },
                         onTestTelegram = { vm.testTelegramMessage() },
