@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -28,11 +29,13 @@ import kotlin.math.roundToInt
 
 /** Geser ke kiri untuk memunculkan tombol Hapus. */
 @Composable
-fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
+fun SwipeToDelete(onDelete: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
     val width = 84.dp
     val widthPx = with(LocalDensity.current) { width.toPx() }
     val offsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(enabled) { if (!enabled) offsetX.snapTo(0f) }
 
     Box(Modifier.fillMaxWidth()) {
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
@@ -52,6 +55,7 @@ fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .background(ObsidianBg)
                 .draggable(
+                    enabled = enabled,
                     orientation = Orientation.Horizontal,
                     state = rememberDraggableState { delta ->
                         scope.launch { offsetX.snapTo((offsetX.value + delta).coerceIn(-widthPx, 0f)) }

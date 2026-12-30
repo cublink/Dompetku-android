@@ -6,23 +6,28 @@ import android.os.Bundle
 import android.graphics.Color as AndroidColor
 import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.runtime.rememberCoroutineScope
+import com.cublink.dompetku.data.local.entity.TransactionEntity
+import com.cublink.dompetku.ui.components.BulkEditDialog
+import com.cublink.dompetku.ui.components.ConfirmDeleteDialog
+import com.cublink.dompetku.ui.components.SelectionBar
+import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +62,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -147,7 +151,20 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
         return
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState { 5 }
+    val scope = rememberCoroutineScope()
+    val selectedTab = pagerState.targetPage
+    val goToTab: (Int) -> Unit = { scope.launch { pagerState.animateScrollToPage(it) } }
+    var selection by remember { mutableStateOf(emptySet<Long>()) }
+    var visibleIds by remember { mutableStateOf(emptySet<Long>()) }
+    var editingTx by remember { mutableStateOf<TransactionEntity?>(null) }
+    var showBulkEdit by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    // Buang pilihan yang transaksinya sudah tidak ada
+    val selectedItems = transactions.filter { it.transaction.id in selection }
+    val selectedIds = selectedItems.map { it.transaction.id }.toSet()
+    val selecting = selectedIds.isNotEmpty()
+    BackHandler(enabled = selecting) { selection = emptySet() }
     var fabExpanded by remember { mutableStateOf(false) }
     var showTxSheet by remember { mutableStateOf(false) }
     var sheetType by remember { mutableStateOf(TransactionType.EXPENSE) }
@@ -176,35 +193,35 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                 )
                 NavigationBarItem(
                     selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
+                    onClick = { selection = emptySet(); goToTab(0) },
                     colors = navColors,
                     icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
                     label = { Text("Ringkasan", maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
+                    onClick = { selection = emptySet(); goToTab(1) },
                     colors = navColors,
                     icon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null) },
                     label = { Text("Aset", maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
+                    onClick = { selection = emptySet(); goToTab(2) },
                     colors = navColors,
                     icon = { Icon(Icons.Rounded.PieChartOutline, contentDescription = null) },
                     label = { Text("Anggaran", maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
+                    onClick = { selection = emptySet(); goToTab(3) },
                     colors = navColors,
                     icon = { Icon(Icons.Rounded.Assessment, contentDescription = null) },
                     label = { Text("Laporan", maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 4,
-                    onClick = { selectedTab = 4 },
+                    onClick = { selection = emptySet(); goToTab(4) },
                     colors = navColors,
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                     label = { Text("Pengaturan", maxLines = 1) }
@@ -212,7 +229,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
             }
         },
         floatingActionButton = {
-            Column(
+            if (!selecting) Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -227,6 +244,16 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        SpeedDialRow(
+                            label = "Transfer",
+                            icon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null) },
+                            onClick = {
+                                fabExpanded = false
+                                sheetType = TransactionType.TRANSFER
+                                sheetMode = InputModeTab.MANUAL
+                                showTxSheet = true
+                            }
+                        )
                         SpeedDialRow(
                             label = "Catat Pemasukan",
                             icon = { Icon(Icons.Rounded.AddCard, contentDescription = null) },
@@ -270,16 +297,10 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = {
-                    val forward = targetState > initialState
-                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { if (forward) it / 12 else -it / 12 }) togetherWith
-                        (fadeOut(tween(180)) +
-                            slideOutHorizontally(tween(180)) { if (forward) -it / 12 else it / 12 })
-                },
-                label = "smoothTabTransition"
+            HorizontalPager(
+                state = pagerState,
+                userScrollEnabled = !selecting,
+                modifier = Modifier.fillMaxSize()
             ) { tab ->
                 when (tab) {
                     0 -> HomeScreen(
@@ -292,8 +313,18 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         onPickLogoPhoto = { vm.saveLogoPhoto(it) },
                         onSaveCategoryIcon = { c, emoji, color -> vm.saveCategoryIcon(c, emoji, color) },
                         onDeleteTransaction = { vm.deleteTransaction(it) },
-                        onNavigateAssets = { selectedTab = 1 },
-                        onNavigateBudget = { selectedTab = 2 },
+                        onEditTransaction = { editingTx = it },
+                        selectedIds = selectedIds,
+                        onToggleSelect = { id ->
+                            fabExpanded = false
+                            selection = if (id in selectedIds) selectedIds - id else selectedIds + id
+                        },
+                        onVisibleChanged = { ids ->
+                            visibleIds = ids
+                            selection = selection intersect ids
+                        },
+                        onNavigateAssets = { goToTab(1) },
+                        onNavigateBudget = { goToTab(2) },
                         onQuickAddIncome = {
                             sheetType = TransactionType.INCOME
                             sheetMode = InputModeTab.MANUAL
@@ -313,8 +344,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         onSaveAsset = { existing, name, type, balance, photoUri, colorHex ->
                             vm.saveAsset(existing, name, type, balance, photoUri, colorHex)
                         },
-                        onDeleteAsset = { vm.deleteAsset(it) },
-                        onTransfer = { from, to, amount, note -> vm.transfer(from, to, amount, note) }
+                        onDeleteAsset = { vm.deleteAsset(it) }
                     )
                     2 -> BudgetScreen(
                         monthlyBudget = settings.monthlyBudget,
@@ -344,7 +374,61 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                     )
                 }
             }
+            if (selecting) {
+                SelectionBar(
+                    count = selectedIds.size,
+                    onClose = { selection = emptySet() },
+                    onSelectAll = { selection = visibleIds },
+                    onEdit = { showBulkEdit = true },
+                    onDelete = { confirmDelete = true }
+                )
+            }
         }
+    }
+
+    if (showBulkEdit && selecting) {
+        BulkEditDialog(
+            selected = selectedItems.map { it.transaction },
+            assets = assets,
+            categories = categories,
+            onDismiss = { showBulkEdit = false },
+            onSave = { categoryId, assetId, dateMs ->
+                vm.bulkEdit(selectedIds, categoryId, assetId, dateMs)
+                showBulkEdit = false
+                selection = emptySet()
+            }
+        )
+    }
+
+    if (confirmDelete && selecting) {
+        ConfirmDeleteDialog(
+            count = selectedIds.size,
+            onDismiss = { confirmDelete = false },
+            onConfirm = {
+                vm.deleteTransactions(selectedIds)
+                confirmDelete = false
+                selection = emptySet()
+            }
+        )
+    }
+
+    editingTx?.let { tx ->
+        TransactionSheet(
+            initialType = tx.type,
+            initialMode = InputModeTab.MANUAL,
+            assets = assets,
+            categories = categories,
+            isBusy = isBusy,
+            onDismiss = { editingTx = null },
+            onParseTextOrVoice = { input, type -> vm.parseTextOrVoice(input, type) },
+            onParseReceipt = { uri -> vm.parseReceiptImage(uri) },
+            onSave = { drafts ->
+                vm.updateTransaction(tx, drafts.first())
+                editingTx = null
+            },
+            onMessage = { vm.emitMessage(it) },
+            editing = tx
+        )
     }
 
     if (showTxSheet) {

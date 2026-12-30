@@ -18,6 +18,7 @@ import com.cublink.dompetku.data.model.AssetType
 import com.cublink.dompetku.data.model.TransactionSource
 import com.cublink.dompetku.data.model.TransactionDraft
 import com.cublink.dompetku.data.model.TransactionType
+import com.cublink.dompetku.data.model.transferUserNote
 import com.cublink.dompetku.service.ParsedTransactionResult
 import com.cublink.dompetku.service.ReportExporter
 import com.cublink.dompetku.worker.ReminderScheduler
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Calendar
 
 class DompetkuViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as DompetkuApp
@@ -171,9 +173,20 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun transferNote(fromId: Long, toId: Long, userNote: String): String {
+        val name = { id: Long -> assets.value.firstOrNull { it.id == id }?.name ?: "?" }
+        val route = "${name(fromId)} → ${name(toId)}"
+        return if (userNote.isBlank()) route else "$route · $userNote"
+    }
+
+    private fun withRoute(d: TransactionDraft): TransactionDraft =
+        if (d.type == TransactionType.TRANSFER && d.toAssetId != null) {
+            d.copy(note = transferNote(d.assetId, d.toAssetId, d.note))
+        } else d
+
     fun recordTransactions(drafts: List<TransactionDraft>) {
         viewModelScope.launch {
-            repo.recordAll(drafts)
+            repo.recordAll(drafts.map { withRoute(it) })
             emitMessage(
                 if (drafts.size == 1) "${drafts[0].type.label} berhasil dicatat!"
                 else "${drafts.size} transaksi berhasil dicatat!"
@@ -181,14 +194,68 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun transfer(fromId: Long, toId: Long, amount: Long, note: String) {
+    fun updateTransaction(old: TransactionEntity, draft: TransactionDraft) {
         viewModelScope.launch {
-            val from = assets.value.firstOrNull { it.id == fromId } ?: return@launch
-            val to = assets.value.firstOrNull { it.id == toId } ?: return@launch
-            if (fromId == toId || amount <= 0L) return@launch
-            val route = "${from.name} → ${to.name}"
-            repo.transfer(fromId, toId, amount, if (note.isBlank()) route else "$route · $note")
-            emitMessage("Transfer $route berhasil")
+            val d = withRoute(draft)
+            repo.updateTransactions(
+                listOf(
+                    old.copy(
+                        type = d.type,
+                        amount = d.amount,
+                        assetId = d.assetId,
+                        categoryId = if (d.type == TransactionType.TRANSFER) null else d.categoryId,
+                        note = d.note,
+                        timestamp = d.timestamp,
+                        receiptPhotoUri = d.receiptUri,
+                        toAssetId = if (d.type == TransactionType.TRANSFER) d.toAssetId else null
+                    )
+                )
+            )
+            emitMessage("Transaksi diperbarui")
+        }
+    }
+
+    /** Nilai null berarti tidak diubah. dateMs hanya mengganti tanggal, jam tetap. */
+    fun bulkEdit(ids: Set<Long>, categoryId: Long?, assetId: Long?, dateMs: Long?) {
+        viewModelScope.launch {
+            var skipped = 0
+            val updated = transactions.value.map { it.transaction }.filter { it.id in ids }.mapNotNull { tx ->
+                val newAsset = assetId ?: tx.assetId
+                if (tx.type == TransactionType.TRANSFER && newAsset == tx.toAssetId) {
+                    skipped++
+                    return@mapNotNull null
+                }
+                val note = if (tx.type == TransactionType.TRANSFER && assetId != null && tx.toAssetId != null) {
+                    transferNote(newAsset, tx.toAssetId, transferUserNote(tx.note))
+                } else tx.note
+                tx.copy(
+                    categoryId = categoryId ?: tx.categoryId,
+                    assetId = newAsset,
+                    note = note,
+                    timestamp = dateMs?.let { withDate(tx.timestamp, it) } ?: tx.timestamp
+                )
+            }
+            repo.updateTransactions(updated)
+            emitMessage(
+                "${updated.size} transaksi diperbarui" +
+                    if (skipped > 0) ", $skipped transfer dilewati (aset asal = tujuan)" else ""
+            )
+        }
+    }
+
+    private fun withDate(timeMs: Long, dateMs: Long): Long {
+        val date = Calendar.getInstance().apply { timeInMillis = dateMs }
+        return Calendar.getInstance().apply {
+            timeInMillis = timeMs
+            set(date.get(Calendar.YEAR), date.get(Calendar.MONTH), date.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
+    }
+
+    fun deleteTransactions(ids: Set<Long>) {
+        viewModelScope.launch {
+            val list = transactions.value.map { it.transaction }.filter { it.id in ids }
+            repo.deleteTransactions(list)
+            emitMessage("${list.size} transaksi dihapus & saldo aset disesuaikan")
         }
     }
 

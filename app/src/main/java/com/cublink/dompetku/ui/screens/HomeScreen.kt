@@ -30,6 +30,10 @@ import com.cublink.dompetku.data.local.entity.CategoryEntity
 import com.cublink.dompetku.ui.components.IconPickerDialog
 import com.cublink.dompetku.ui.components.isEmoji
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,6 +73,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,7 +108,10 @@ import com.cublink.dompetku.ui.theme.MutedText
 import com.cublink.dompetku.ui.theme.ObsidianBg
 import com.cublink.dompetku.ui.theme.PureWhite
 import com.cublink.dompetku.util.CurrencyFormatter
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 private val invertFilter = ColorFilter.colorMatrix(
     ColorMatrix(
@@ -127,6 +135,10 @@ fun HomeScreen(
     onPickLogoPhoto: (Uri) -> Unit,
     onSaveCategoryIcon: (CategoryEntity, String, Long) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
+    onEditTransaction: (TransactionEntity) -> Unit,
+    selectedIds: Set<Long>,
+    onToggleSelect: (Long) -> Unit,
+    onVisibleChanged: (Set<Long>) -> Unit,
     onNavigateAssets: () -> Unit,
     onNavigateBudget: () -> Unit,
     onQuickAddIncome: () -> Unit,
@@ -220,6 +232,10 @@ fun HomeScreen(
         val dayStart = selectedDateStartMs ?: return@remember transactions
         val dayEnd = dayStart + 24L * 60 * 60 * 1000 - 1
         transactions.filter { it.transaction.timestamp in dayStart..dayEnd }
+    }
+
+    LaunchedEffect(filteredTransactions) {
+        onVisibleChanged(filteredTransactions.map { it.transaction.id }.toSet())
     }
 
     val displayIncome = if (selectedDateStartMs != null) {
@@ -625,21 +641,64 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(filteredTransactions.take(40), key = { it.transaction.id }) { item ->
-                SwipeToDelete(onDelete = { onDeleteTransaction(item.transaction) }) {
-                    TransactionRowCard(
-                        item = item,
-                        onEditIcon = { item.category?.let { editingCategoryId = it.id } }
-                    )
+            val selecting = selectedIds.isNotEmpty()
+            filteredTransactions
+                .groupBy { dayLabel(it.transaction.timestamp) }
+                .forEach { (day, list) ->
+                    item(key = "day-$day") { DayHeader(day) }
+                    items(list, key = { it.transaction.id }) { item ->
+                        val id = item.transaction.id
+                        SwipeToDelete(
+                            onDelete = { onDeleteTransaction(item.transaction) },
+                            enabled = !selecting
+                        ) {
+                            TransactionRowCard(
+                                item = item,
+                                selected = id in selectedIds,
+                                onClick = {
+                                    if (selecting) onToggleSelect(id) else onEditTransaction(item.transaction)
+                                },
+                                onLongClick = { onToggleSelect(id) },
+                                onEditIcon = {
+                                    if (selecting) onToggleSelect(id)
+                                    else item.category?.let { editingCategoryId = it.id }
+                                }
+                            )
+                        }
+                        HorizontalDivider(
+                            color = CardBorder,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(horizontal = 20.dp)
+                        )
+                    }
                 }
-                HorizontalDivider(
-                    color = CardBorder,
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-            }
         }
     }
+}
+
+private fun dayLabel(timeMs: Long): String {
+    val day = Calendar.getInstance().apply { timeInMillis = timeMs }
+    val ref = Calendar.getInstance()
+    fun sameDay() = day.get(Calendar.YEAR) == ref.get(Calendar.YEAR) &&
+        day.get(Calendar.DAY_OF_YEAR) == ref.get(Calendar.DAY_OF_YEAR)
+    if (sameDay()) return "Hari ini"
+    ref.add(Calendar.DAY_OF_YEAR, -1)
+    if (sameDay()) return "Kemarin"
+    return SimpleDateFormat("EEEE, d MMM yyyy", Locale("id", "ID")).format(Date(timeMs))
+}
+
+@Composable
+private fun DayHeader(label: String) {
+    Text(
+        text = label,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MutedText,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(CharcoalSurface)
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+    )
 }
 
 @Composable
@@ -722,9 +781,13 @@ private fun MiniSparkline(upward: Boolean) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransactionRowCard(
     item: TransactionWithDetails,
+    selected: Boolean = false,
+    onClick: () -> Unit = {},
+    onLongClick: () -> Unit = {},
     onEditIcon: () -> Unit = {}
 ) {
     val tx = item.transaction
@@ -736,13 +799,20 @@ fun TransactionRowCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(if (selected) CardBorder else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val category = item.category
         val emoji = category?.iconName?.takeIf { isEmoji(it) } ?: ""
         Box(modifier = Modifier.clickable { onEditIcon() }) {
-            CustomIcon(Icons.Outlined.ReceiptLong, "Ubah ikon kategori", emoji, category?.colorHex ?: 0L)
+            val icon = when {
+                selected -> Icons.Outlined.CheckCircle
+                tx.type == TransactionType.TRANSFER -> Icons.Outlined.SwapHoriz
+                else -> Icons.Outlined.ReceiptLong
+            }
+            CustomIcon(icon, "Ubah ikon kategori", if (selected) "" else emoji, category?.colorHex ?: 0L)
         }
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -755,7 +825,7 @@ fun TransactionRowCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${tx.note.ifBlank { item.asset?.name ?: "-" }} · ${CurrencyFormatter.formatDateTime(tx.timestamp)}",
+                text = "${tx.note.ifBlank { item.asset?.name ?: "-" }} · ${CurrencyFormatter.formatTimeOnly(tx.timestamp)}",
                 fontSize = 11.sp,
                 color = MutedText,
                 maxLines = 1,

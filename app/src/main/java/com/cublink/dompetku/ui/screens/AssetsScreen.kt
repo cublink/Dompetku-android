@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,7 +39,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -72,12 +69,10 @@ private val assetColors = listOf(0xFF10B981L, 0xFF3B82F6L, 0xFF8B5CF6L, 0xFFF59E
 fun AssetsScreen(
     assets: List<AssetEntity>,
     onSaveAsset: (AssetEntity?, String, AssetType, Long, Uri?, Long) -> Unit,
-    onDeleteAsset: (AssetEntity) -> Unit,
-    onTransfer: (Long, Long, Long, String) -> Unit
+    onDeleteAsset: (AssetEntity) -> Unit
 ) {
     var editingAsset by remember { mutableStateOf<AssetEntity?>(null) }
     var showAssetDialog by remember { mutableStateOf(false) }
-    var showTransfer by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -111,14 +106,6 @@ fun AssetsScreen(
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
                     Text("Aset")
-                }
-            }
-        }
-
-        if (assets.size > 1) {
-            item {
-                OutlinedButton(onClick = { showTransfer = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("⇄  Transfer Antar Aset")
                 }
             }
         }
@@ -208,17 +195,6 @@ fun AssetsScreen(
             onSave = { name, type, balance, photoUri, colorHex ->
                 onSaveAsset(editingAsset, name, type, balance, photoUri, colorHex)
                 showAssetDialog = false
-            }
-        )
-    }
-
-    if (showTransfer) {
-        TransferDialog(
-            assets = assets,
-            onDismiss = { showTransfer = false },
-            onTransfer = { from, to, amount, note ->
-                onTransfer(from, to, amount, note)
-                showTransfer = false
             }
         )
     }
@@ -335,66 +311,5 @@ private fun AssetEditDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TransferDialog(
-    assets: List<AssetEntity>,
-    onDismiss: () -> Unit,
-    onTransfer: (Long, Long, Long, String) -> Unit
-) {
-    var fromId by remember { mutableLongStateOf(assets[0].id) }
-    var toId by remember { mutableLongStateOf(assets[1].id) }
-    var amountStr by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    val amount = amountStr.toLongOrNull() ?: 0L
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Transfer Antar Aset") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("Dari" to fromId, "Ke" to toId).forEach { (label, selected) ->
-                    Text(label, style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        assets.forEach { a ->
-                            FilterChip(
-                                selected = selected == a.id,
-                                onClick = { if (label == "Dari") fromId = a.id else toId = a.id },
-                                label = { Text(a.name) }
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = amountStr,
-                    onValueChange = { amountStr = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Nominal (Rp)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Catatan (opsional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (fromId == toId) Text("Aset asal dan tujuan harus berbeda.", color = MaterialTheme.colorScheme.error)
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = fromId != toId && amount > 0L,
-                onClick = { onTransfer(fromId, toId, amount, note.trim()) }
-            ) { Text("Transfer") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
 }

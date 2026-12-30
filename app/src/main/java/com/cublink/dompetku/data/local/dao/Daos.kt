@@ -88,6 +88,9 @@ interface TransactionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(transaction: TransactionEntity): Long
 
+    @Update
+    suspend fun update(transaction: TransactionEntity)
+
     @Delete
     suspend fun delete(transaction: TransactionEntity)
 }

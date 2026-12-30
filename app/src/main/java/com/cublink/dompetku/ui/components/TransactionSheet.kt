@@ -91,10 +91,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.cublink.dompetku.data.local.entity.AssetEntity
 import com.cublink.dompetku.data.local.entity.CategoryEntity
+import com.cublink.dompetku.data.local.entity.TransactionEntity
 import com.cublink.dompetku.data.model.AssetType
 import com.cublink.dompetku.data.model.TransactionDraft
 import com.cublink.dompetku.data.model.TransactionSource
 import com.cublink.dompetku.data.model.TransactionType
+import com.cublink.dompetku.data.model.transferUserNote
 import com.cublink.dompetku.service.ParsedTransactionResult
 import com.cublink.dompetku.ui.theme.CardBorder
 import com.cublink.dompetku.ui.theme.CharcoalSurface
@@ -148,7 +150,8 @@ fun TransactionSheet(
     onParseTextOrVoice: suspend (String, TransactionType) -> List<ParsedTransactionResult>,
     onParseReceipt: suspend (Uri) -> Result<List<ParsedTransactionResult>>,
     onSave: (List<TransactionDraft>) -> Unit,
-    onMessage: (String) -> Unit
+    onMessage: (String) -> Unit,
+    editing: TransactionEntity? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -156,13 +159,18 @@ fun TransactionSheet(
 
     var txType by remember { mutableStateOf(initialType) }
     var activeTool by remember { mutableStateOf(initialMode) }
-    var amountStr by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var amountStr by remember { mutableStateOf(editing?.amount?.toString() ?: "") }
+    var note by remember {
+        mutableStateOf(
+            if (editing?.type == TransactionType.TRANSFER) transferUserNote(editing.note) else editing?.note ?: ""
+        )
+    }
+    var feeStr by remember { mutableStateOf("") }
     var aiPromptText by remember { mutableStateOf("") }
-    var receiptUri by remember { mutableStateOf<Uri?>(null) }
-    var source by remember { mutableStateOf(TransactionSource.MANUAL) }
+    var receiptUri by remember { mutableStateOf(editing?.receiptPhotoUri?.let { Uri.parse(it) }) }
+    var source by remember { mutableStateOf(editing?.source ?: TransactionSource.MANUAL) }
 
-    var timestampMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var timestampMs by remember { mutableLongStateOf(editing?.timestamp ?: System.currentTimeMillis()) }
 
     val filteredCategories = remember(categories, txType) {
         categories.filter { it.type == txType }.distinctBy { it.name.lowercase() }
@@ -171,8 +179,14 @@ fun TransactionSheet(
         assets.distinctBy { it.id }
     }
 
-    var selectedAssetId by remember(uniqueAssets) { mutableLongStateOf(uniqueAssets.firstOrNull()?.id ?: 0L) }
-    var pickedCategoryId by remember { mutableLongStateOf(0L) }
+    var selectedAssetId by remember(uniqueAssets) {
+        mutableLongStateOf(editing?.assetId ?: uniqueAssets.firstOrNull()?.id ?: 0L)
+    }
+    var pickedToId by remember { mutableLongStateOf(editing?.toAssetId ?: 0L) }
+    // Tujuan default: aset pertama selain asal
+    val toAssetId = uniqueAssets.firstOrNull { it.id == pickedToId }?.id
+        ?: uniqueAssets.firstOrNull { it.id != selectedAssetId }?.id ?: 0L
+    var pickedCategoryId by remember { mutableLongStateOf(editing?.categoryId ?: 0L) }
     val selectedCategoryId = filteredCategories.firstOrNull { it.id == pickedCategoryId }?.id
         ?: filteredCategories.firstOrNull()?.id ?: 0L
 
@@ -185,6 +199,16 @@ fun TransactionSheet(
     }
 
     fun applyParsedResults(list: List<ParsedTransactionResult>, txSource: TransactionSource, photo: String?) {
+        if (txType == TransactionType.TRANSFER) {
+            list.firstOrNull()?.let { res ->
+                if (res.amount > 0L) amountStr = res.amount.toString()
+                if (res.note.isNotBlank()) note = res.note
+                source = txSource
+                receiptUri = photo?.let { Uri.parse(it) }
+                onMessage("Nominal & catatan diisi, cek aset asal dan tujuan")
+            }
+            return
+        }
         val single = list.singleOrNull()
         if (single != null && drafts.isEmpty()) {
             txType = single.type
@@ -223,22 +247,27 @@ fun TransactionSheet(
     fun currentDraft(): TransactionDraft? {
         val amount = amountStr.toLongOrNull() ?: 0L
         if (amount <= 0L || selectedAssetId == 0L) return null
+        val isTransfer = txType == TransactionType.TRANSFER
+        if (isTransfer && (toAssetId == 0L || toAssetId == selectedAssetId)) return null
         return TransactionDraft(
             type = txType,
             amount = amount,
             assetId = selectedAssetId,
-            categoryId = selectedCategoryId.takeIf { it != 0L },
+            categoryId = selectedCategoryId.takeIf { !isTransfer && it != 0L },
             note = note.trim(),
             timestamp = timestampMs,
             receiptUri = receiptUri?.toString(),
             source = source,
-            estimated = estimated
+            estimated = estimated,
+            toAssetId = toAssetId.takeIf { isTransfer },
+            adminFee = if (isTransfer) feeStr.toLongOrNull() ?: 0L else 0L
         )
     }
 
     fun clearForm() {
         amountStr = ""
         note = ""
+        feeStr = ""
         receiptUri = null
         source = TransactionSource.MANUAL
         estimated = false
@@ -327,19 +356,20 @@ fun TransactionSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Catat Transaksi",
+                if (editing == null) "Catat Transaksi" else "Edit Transaksi",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = PureWhite)
             )
 
-            // Toggle Pemasukan / Pengeluaran
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(TransactionType.INCOME, TransactionType.EXPENSE).forEach { t ->
+            // Toggle Pemasukan / Transfer / Pengeluaran
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(TransactionType.INCOME, TransactionType.TRANSFER, TransactionType.EXPENSE).forEach { t ->
                     FilterChip(
                         selected = txType == t,
                         onClick = {
                             txType = t
                         },
                         colors = chipColors,
+                        modifier = Modifier.weight(1f),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = txType == t,
@@ -366,72 +396,121 @@ fun TransactionSheet(
                 Text("Harga perkiraan pasaran, sesuaikan dengan yang kamu bayar.", color = MutedText, fontSize = 12.sp)
             }
 
-            // Kategori / Sumber Pemasukan dengan ikon
-            Text(
-                text = if (txType == TransactionType.INCOME) "Sumber Pemasukan" else "Kategori Pengeluaran",
-                style = MaterialTheme.typography.labelMedium,
-                color = MutedText
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                filteredCategories.forEach { cat ->
-                    FilterChip(
-                        selected = selectedCategoryId == cat.id,
-                        onClick = { pickedCategoryId = cat.id },
-                        colors = chipColors,
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
+            if (txType != TransactionType.TRANSFER) {
+                // Kategori / Sumber Pemasukan dengan ikon
+                Text(
+                    text = if (txType == TransactionType.INCOME) "Sumber Pemasukan" else "Kategori Pengeluaran",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MutedText
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    filteredCategories.forEach { cat ->
+                        FilterChip(
                             selected = selectedCategoryId == cat.id,
-                            borderColor = CardBorder,
-                            selectedBorderColor = PureWhite
-                        ),
-                        leadingIcon = {
-                            if (isEmoji(cat.iconName)) {
-                                Text(cat.iconName)
-                            } else {
+                            onClick = { pickedCategoryId = cat.id },
+                            colors = chipColors,
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selectedCategoryId == cat.id,
+                                borderColor = CardBorder,
+                                selectedBorderColor = PureWhite
+                            ),
+                            leadingIcon = {
+                                if (isEmoji(cat.iconName)) {
+                                    Text(cat.iconName)
+                                } else {
+                                    Icon(
+                                        imageVector = categoryIconFor(cat.name),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            },
+                            label = { Text(cat.name, fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                // Sumber Aset dengan ikon
+                Text(
+                    text = if (txType == TransactionType.INCOME) "Masuk ke Aset" else "Sumber Aset Digunakan",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MutedText
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    uniqueAssets.forEach { asset ->
+                        FilterChip(
+                            selected = selectedAssetId == asset.id,
+                            onClick = { selectedAssetId = asset.id },
+                            colors = chipColors,
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selectedAssetId == asset.id,
+                                borderColor = CardBorder,
+                                selectedBorderColor = PureWhite
+                            ),
+                            leadingIcon = {
                                 Icon(
-                                    imageVector = categoryIconFor(cat.name),
+                                    imageVector = assetIconFor(asset.type),
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
-                            }
-                        },
-                        label = { Text(cat.name, fontSize = 12.sp) }
-                    )
+                            },
+                            label = { Text("${asset.name} (${CurrencyFormatter.formatRupiah(asset.balance)})", fontSize = 12.sp) }
+                        )
+                    }
                 }
-            }
-
-            // Sumber Aset dengan ikon
-            Text(
-                text = if (txType == TransactionType.INCOME) "Masuk ke Aset" else "Sumber Aset Digunakan",
-                style = MaterialTheme.typography.labelMedium,
-                color = MutedText
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                uniqueAssets.forEach { asset ->
-                    FilterChip(
-                        selected = selectedAssetId == asset.id,
-                        onClick = { selectedAssetId = asset.id },
-                        colors = chipColors,
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selectedAssetId == asset.id,
-                            borderColor = CardBorder,
-                            selectedBorderColor = PureWhite
-                        ),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = assetIconFor(asset.type),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+            } else {
+                listOf(true, false).forEach { isFrom ->
+                    Text(
+                        text = if (isFrom) "Dari Aset / Dompet" else "Ke Aset / Dompet",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MutedText
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        uniqueAssets.forEach { asset ->
+                            val selected = asset.id == if (isFrom) selectedAssetId else toAssetId
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    if (isFrom) selectedAssetId = asset.id else pickedToId = asset.id
+                                },
+                                colors = chipColors,
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = CardBorder,
+                                    selectedBorderColor = PureWhite
+                                ),
+                                leadingIcon = {
+                                    Icon(assetIconFor(asset.type), contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(asset.name, fontSize = 12.sp) }
                             )
-                        },
-                        label = { Text("${asset.name} (${CurrencyFormatter.formatRupiah(asset.balance)})", fontSize = 12.sp) }
+                        }
+                    }
+                }
+                if (selectedAssetId == toAssetId) {
+                    Text("Aset asal dan tujuan harus berbeda.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                }
+                if (editing == null) {
+                    OutlinedTextField(
+                        value = feeStr,
+                        onValueChange = { feeStr = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Biaya Admin (opsional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -498,167 +577,171 @@ fun TransactionSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Expandable AI Panel (Teks / Suara atau Scan Struk AI)
-            AnimatedVisibility(
-                visible = activeTool == InputModeTab.AI_TEXT_VOICE,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = aiPromptText,
-                        onValueChange = { aiPromptText = it },
-                        label = { Text("Boleh banyak, pisahkan per baris: kopi 25rb") },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+            if (editing == null) {
+                // Expandable AI Panel (Teks / Suara atau Scan Struk AI)
+                AnimatedVisibility(
+                    visible = activeTool == InputModeTab.AI_TEXT_VOICE,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = aiPromptText,
+                            onValueChange = { aiPromptText = it },
+                            label = { Text("Boleh banyak, pisahkan per baris: kopi 25rb") },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Sebutkan transaksi (mis. makan siang 30 ribu cash)")
+                                    }
+                                    try {
+                                        voiceLauncher.launch(intent)
+                                    } catch (_: Exception) {
+                                        onMessage("Fitur Speech-to-Text tidak tersedia di perangkat ini.")
+                                    }
+                                },
+                                border = BorderStroke(1.dp, CardBorder),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Outlined.Mic, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Rekam Suara", color = PureWhite)
+                            }
+                            Button(
+                                enabled = aiPromptText.isNotBlank() && !isBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = ObsidianBg),
+                                onClick = {
+                                    scope.launch {
+                                        applyParsedResults(onParseTextOrVoice(aiPromptText, txType), TransactionSource.AI_TEXT, null)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Proses AI")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = activeTool == InputModeTab.AI_RECEIPT,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Sebutkan transaksi (mis. makan siang 30 ribu cash)")
-                                }
-                                try {
-                                    voiceLauncher.launch(intent)
-                                } catch (_: Exception) {
-                                    onMessage("Fitur Speech-to-Text tidak tersedia di perangkat ini.")
-                                }
-                            },
+                            enabled = !isBusy,
                             border = BorderStroke(1.dp, CardBorder),
+                            onClick = {
+                                val hasPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.CAMERA
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) launchCameraSafely() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Outlined.Mic, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.CameraAlt, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Rekam Suara", color = PureWhite)
+                            Text("Foto", color = PureWhite)
                         }
                         Button(
-                            enabled = aiPromptText.isNotBlank() && !isBusy,
+                            enabled = !isBusy,
                             colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = ObsidianBg),
                             onClick = {
-                                scope.launch {
-                                    applyParsedResults(onParseTextOrVoice(aiPromptText, txType), TransactionSource.AI_TEXT, null)
-                                }
+                                galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                             modifier = Modifier.weight(1f)
                         ) {
                             if (isBusy) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Proses AI")
+                                Text("Pilih Galeri")
                             }
                         }
                     }
                 }
-            }
 
-            AnimatedVisibility(
-                visible = activeTool == InputModeTab.AI_RECEIPT,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        enabled = !isBusy,
-                        border = BorderStroke(1.dp, CardBorder),
-                        onClick = {
-                            val hasPerm = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasPerm) launchCameraSafely() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Outlined.CameraAlt, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Foto", color = PureWhite)
-                    }
-                    Button(
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = ObsidianBg),
-                        onClick = {
-                            galleryPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Pilih Galeri")
-                        }
-                    }
-                }
-            }
-
-            // Bottom Dock Pill sesuai gambar 3 & 4
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = CharcoalSurface,
-                border = BorderStroke(1.dp, CardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                // Bottom Dock Pill sesuai gambar 3 & 4
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CharcoalSurface,
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                activeTool = if (activeTool == InputModeTab.AI_TEXT_VOICE) InputModeTab.MANUAL else InputModeTab.AI_TEXT_VOICE
-                            }
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.Mic, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Teks / Suara", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .width(1.dp)
-                            .height(24.dp)
-                            .background(CardBorder)
-                    )
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable {
-                                activeTool = if (activeTool == InputModeTab.AI_RECEIPT) InputModeTab.MANUAL else InputModeTab.AI_RECEIPT
-                            }
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.ReceiptLong, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Foto Struk/Produk", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    activeTool = if (activeTool == InputModeTab.AI_TEXT_VOICE) InputModeTab.MANUAL else InputModeTab.AI_TEXT_VOICE
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Mic, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Teks / Suara", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(24.dp)
+                                .background(CardBorder)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    activeTool = if (activeTool == InputModeTab.AI_RECEIPT) InputModeTab.MANUAL else InputModeTab.AI_RECEIPT
+                                }
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.ReceiptLong, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Foto Struk/Produk", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
-            }
 
-            OutlinedButton(
-                onClick = {
-                    val draft = currentDraft()
-                    if (draft == null) {
-                        onMessage("Isi nominal & aset dulu")
-                    } else {
-                        drafts.add(draft)
-                        clearForm()
+                if (txType != TransactionType.TRANSFER) {
+                    OutlinedButton(
+                        onClick = {
+                            val draft = currentDraft()
+                            if (draft == null) {
+                                onMessage("Isi nominal & aset dulu")
+                            } else {
+                                drafts.add(draft)
+                                clearForm()
+                            }
+                        },
+                        border = BorderStroke(1.dp, CardBorder),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("+ Tambah ke daftar (input banyak)", color = PureWhite)
                     }
-                },
-                border = BorderStroke(1.dp, CardBorder),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("+ Tambah ke daftar (input banyak)", color = PureWhite)
+                }
             }
 
             drafts.forEachIndexed { index, draft ->
@@ -672,6 +755,8 @@ fun TransactionSheet(
                             .clickable {
                                 // Ketuk untuk edit: kembalikan ke formulir
                                 currentDraft()?.let { drafts.add(it) }
+                                pickedToId = draft.toAssetId ?: 0L
+                                feeStr = draft.adminFee.takeIf { it > 0L }?.toString() ?: ""
                                 drafts.removeAt(index)
                                 txType = draft.type
                                 amountStr = draft.amount.toString()
@@ -704,8 +789,12 @@ fun TransactionSheet(
                 enabled = !isBusy,
                 onClick = {
                     val all = drafts.toList() + listOfNotNull(currentDraft())
-                    if (all.isEmpty()) {
-                        onMessage("Masukkan nominal Rupiah yang valid")
+                    val invalidCurrent = (amountStr.toLongOrNull() ?: 0L) > 0L && currentDraft() == null
+                    if (all.isEmpty() || invalidCurrent) {
+                        onMessage(
+                            if (invalidCurrent) "Cek aset asal dan tujuan"
+                            else "Masukkan nominal Rupiah yang valid"
+                        )
                     } else {
                         onSave(all)
                     }
@@ -718,7 +807,11 @@ fun TransactionSheet(
             ) {
                 val total = drafts.size + if (currentDraft() != null) 1 else 0
                 Text(
-                    if (drafts.isEmpty()) "Simpan ${txType.label}" else "Simpan $total transaksi",
+                    when {
+                        editing != null -> "Simpan Perubahan"
+                        drafts.isEmpty() -> "Simpan ${txType.label}"
+                        else -> "Simpan $total transaksi"
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }

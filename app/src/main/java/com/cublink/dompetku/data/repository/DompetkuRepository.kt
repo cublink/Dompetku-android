@@ -85,38 +85,72 @@ class DompetkuRepository(private val db: DompetkuDatabase) {
     suspend fun recordAll(drafts: List<TransactionDraft>) {
         db.withTransaction {
             drafts.forEach {
-                recordTransaction(
-                    it.type, it.amount, it.assetId, it.categoryId, it.note,
-                    it.timestamp, it.receiptUri, it.source
-                )
+                if (it.type == TransactionType.TRANSFER) {
+                    transfer(it)
+                } else {
+                    recordTransaction(
+                        it.type, it.amount, it.assetId, it.categoryId, it.note,
+                        it.timestamp, it.receiptUri, it.source
+                    )
+                }
             }
         }
     }
 
-    /** Pindah saldo antar aset; tidak dihitung sebagai pemasukan/pengeluaran. */
-    suspend fun transfer(fromId: Long, toId: Long, amount: Long, note: String) {
-        db.withTransaction {
-            transactionDao.insert(
-                TransactionEntity(
-                    type = TransactionType.TRANSFER,
-                    amount = amount,
-                    assetId = fromId,
-                    categoryId = null,
-                    note = note,
-                    toAssetId = toId
-                )
+    /** Pindah saldo antar aset; biaya admin dicatat terpisah sebagai pengeluaran. */
+    private suspend fun transfer(d: TransactionDraft) {
+        val toId = d.toAssetId ?: return
+        val tx = TransactionEntity(
+            type = TransactionType.TRANSFER,
+            amount = d.amount,
+            assetId = d.assetId,
+            categoryId = null,
+            note = d.note,
+            timestamp = d.timestamp,
+            receiptPhotoUri = d.receiptUri,
+            source = d.source,
+            toAssetId = toId
+        )
+        transactionDao.insert(tx)
+        applyBalance(tx, 1)
+        if (d.adminFee > 0L) {
+            val expense = categoryDao.getByTypeOnce(TransactionType.EXPENSE)
+            val category = expense.firstOrNull { it.name.equals("Lainnya", ignoreCase = true) } ?: expense.firstOrNull()
+            recordTransaction(
+                TransactionType.EXPENSE, d.adminFee, d.assetId, category?.id,
+                "Biaya admin ${d.note}", d.timestamp
             )
-            assetDao.adjustBalance(fromId, -amount)
-            assetDao.adjustBalance(toId, amount)
+        }
+    }
+
+    /** direction 1 = terapkan ke saldo, -1 = batalkan. */
+    private suspend fun applyBalance(tx: TransactionEntity, direction: Int) {
+        val delta = if (tx.type == TransactionType.INCOME) tx.amount else -tx.amount
+        assetDao.adjustBalance(tx.assetId, delta * direction)
+        if (tx.type == TransactionType.TRANSFER) {
+            tx.toAssetId?.let { assetDao.adjustBalance(it, tx.amount * direction) }
+        }
+    }
+
+    suspend fun updateTransactions(updated: List<TransactionEntity>) {
+        db.withTransaction {
+            updated.forEach { new ->
+                val old = transactionDao.getById(new.id) ?: return@forEach
+                applyBalance(old, -1)
+                transactionDao.update(new)
+                applyBalance(new, 1)
+            }
         }
     }
 
     suspend fun deleteTransaction(tx: TransactionEntity) {
-        val reverseDelta = if (tx.type == TransactionType.INCOME) -tx.amount else tx.amount
         db.withTransaction {
             transactionDao.delete(tx)
-            assetDao.adjustBalance(tx.assetId, reverseDelta)
-            tx.toAssetId?.let { assetDao.adjustBalance(it, -tx.amount) }
+            applyBalance(tx, -1)
         }
+    }
+
+    suspend fun deleteTransactions(list: List<TransactionEntity>) {
+        db.withTransaction { list.forEach { deleteTransaction(it) } }
     }
 }
