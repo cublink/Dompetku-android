@@ -346,11 +346,15 @@ fun TransactionSheet(
                             selectedBorderColor = PureWhite
                         ),
                         leadingIcon = {
-                            Icon(
-                                imageVector = categoryIconFor(cat.name),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            if (isEmoji(cat.iconName)) {
+                                Text(cat.iconName)
+                            } else {
+                                Icon(
+                                    imageVector = categoryIconFor(cat.name),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         },
                         label = { Text(cat.name, fontSize = 12.sp) }
                     )

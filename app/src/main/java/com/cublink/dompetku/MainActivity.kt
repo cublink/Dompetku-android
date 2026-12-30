@@ -3,6 +3,8 @@ package com.cublink.dompetku
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.graphics.Color as AndroidColor
+import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -77,6 +79,7 @@ import com.cublink.dompetku.ui.screens.HomeScreen
 import com.cublink.dompetku.ui.screens.LoginScreen
 import com.cublink.dompetku.ui.screens.ReportsScreen
 import com.cublink.dompetku.ui.screens.SettingsScreen
+import com.cublink.dompetku.ui.theme.AppPalette
 import com.cublink.dompetku.ui.theme.CharcoalSurface
 import com.cublink.dompetku.ui.theme.DompetkuTheme
 import com.cublink.dompetku.ui.theme.MutedText
@@ -97,8 +100,20 @@ class MainActivity : ComponentActivity() {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent {
+            // Terapkan tema tersimpan + warna ikon status bar
+            val vm: DompetkuViewModel = viewModel()
+            val s by vm.settings.collectAsStateWithLifecycle()
+            LaunchedEffect(s.lightTheme) {
+                AppPalette.light = s.lightTheme
+                val bars = if (s.lightTheme) {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+            }
             DompetkuTheme {
-                DompetkuRoot()
+                DompetkuRoot(vm)
             }
         }
     }
@@ -291,7 +306,10 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         settings = settings,
                         assets = assets,
                         transactions = transactions,
-                        onSyncTelegram = { vm.syncTelegramNow() },
+                        onToggleTheme = { vm.setLightTheme(!settings.lightTheme) },
+                        categories = categories,
+                        onSaveQuickIcon = { i, emoji, color -> vm.saveQuickIcon(i, emoji, color) },
+                        onSaveCategoryIcon = { c, emoji, color -> vm.saveCategoryIcon(c, emoji, color) },
                         onDeleteTransaction = { vm.deleteTransaction(it) },
                         onNavigateAssets = { selectedTab = 1 },
                         onNavigateBudget = { selectedTab = 2 },
@@ -337,11 +355,9 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         onTestAi = { k, m -> vm.testAiConnection(k, m) },
                         onSaveGoogleClientId = { vm.saveGoogleWebClientId(it) },
                         onSignInGoogle = { vm.signInWithGoogle(context) },
-                        onSaveTelegramConfig = { t, c, auto, notify -> vm.saveTelegramConfig(t, c, auto, notify) },
-                        onSyncTelegramNow = { vm.syncTelegramNow() },
-                        onTestTelegram = { vm.testTelegramMessage() },
                         onSaveAlarmConfig = { en, h, min -> vm.saveAlarmConfig(en, h, min) },
-                        onSignOut = { vm.signOut() }
+                        onSignOut = { vm.signOut() },
+                        onToggleTheme = { vm.setLightTheme(it) }
                     )
                 }
             }

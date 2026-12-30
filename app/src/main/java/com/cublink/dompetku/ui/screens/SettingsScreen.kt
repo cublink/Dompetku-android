@@ -30,8 +30,8 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,7 +75,7 @@ import com.cublink.dompetku.ui.theme.ObsidianBg
 import com.cublink.dompetku.ui.theme.PureWhite
 
 private enum class ActiveSettingsDialog {
-    NONE, AI, TELEGRAM, GOOGLE, ALARM, HELP
+    NONE, AI, GOOGLE, ALARM, HELP
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -86,11 +86,9 @@ fun SettingsScreen(
     onTestAi: (String, String) -> Unit,
     onSaveGoogleClientId: (String) -> Unit,
     onSignInGoogle: () -> Unit,
-    onSaveTelegramConfig: (String, String, Boolean, Boolean) -> Unit,
-    onSyncTelegramNow: () -> Unit,
-    onTestTelegram: () -> Unit,
     onSaveAlarmConfig: (Boolean, Int, Int) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onToggleTheme: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var activeDialog by remember { mutableStateOf(ActiveSettingsDialog.NONE) }
@@ -141,7 +139,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF222222)),
+                                .background(CardBorder),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -200,15 +198,6 @@ fun SettingsScreen(
                     subtitle = if (settings.geminiApiKey.isNotBlank()) "Aktif · ${settings.selectedAiModel}" else "Gemini API Key · ${settings.selectedAiModel}",
                     onClick = { activeDialog = ActiveSettingsDialog.AI }
                 )
-                HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
-                SettingsRowItem(
-                    icon = Icons.Outlined.Send,
-                    title = "Bot Telegram",
-                    subtitle = if (settings.telegramBotToken.isNotBlank()) {
-                        if (settings.telegramAutoSyncEnabled) "Terhubung · Real-time Aktif" else "Terhubung · Sync Manual"
-                    } else "Belum diatur",
-                    onClick = { activeDialog = ActiveSettingsDialog.TELEGRAM }
-                )
             }
         }
 
@@ -231,6 +220,13 @@ fun SettingsScreen(
         // Grup Preferensi Aplikasi
         item {
             SettingsGroupCard(title = "Preferensi Aplikasi") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.Palette,
+                    title = "Tema",
+                    trailingValue = if (settings.lightTheme) "Terang" else "Gelap",
+                    onClick = { onToggleTheme(!settings.lightTheme) }
+                )
+                HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
                 SettingsRowItem(
                     icon = Icons.Outlined.Payments,
                     title = "Mata Uang",
@@ -323,82 +319,6 @@ fun SettingsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = ObsidianBg),
                     onClick = {
                         onSaveAiConfig(geminiKey, selectedModel)
-                        activeDialog = ActiveSettingsDialog.NONE
-                    }
-                ) {
-                    Text("Simpan")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { activeDialog = ActiveSettingsDialog.NONE }) { Text("Tutup") }
-            }
-        )
-    }
-
-    // Dialog Bot Telegram
-    if (activeDialog == ActiveSettingsDialog.TELEGRAM) {
-        var botToken by remember { mutableStateOf(settings.telegramBotToken) }
-        var chatId by remember { mutableStateOf(settings.telegramChatId) }
-        var autoSync by remember { mutableStateOf(settings.telegramAutoSyncEnabled) }
-        var notifyOnTx by remember { mutableStateOf(settings.telegramNotifyOnTx) }
-
-        AlertDialog(
-            onDismissRequest = { activeDialog = ActiveSettingsDialog.NONE },
-            containerColor = CharcoalSurface,
-            title = { Text("Bot Telegram (Dua Arah)", color = PureWhite) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Buat bot di @BotFather, isi Token & Chat ID kamu. Kirim pesan seperti \"kopi 25rb cash\" atau \"/saldo\" di Telegram.",
-                        fontSize = 12.sp,
-                        color = MutedText
-                    )
-                    OutlinedTextField(
-                        value = botToken,
-                        onValueChange = { botToken = it },
-                        label = { Text("Telegram Bot Token") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = chatId,
-                        onValueChange = { chatId = it },
-                        label = { Text("Telegram Chat ID") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Notif otomatis saat catat", fontSize = 13.sp, color = PureWhite)
-                        Switch(checked = notifyOnTx, onCheckedChange = { notifyOnTx = it })
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Bot aktif real-time", fontSize = 13.sp, color = PureWhite)
-                        Switch(checked = autoSync, onCheckedChange = { autoSync = it })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onTestTelegram, modifier = Modifier.weight(1f)) {
-                            Text("Test Kirim", fontSize = 12.sp)
-                        }
-                        OutlinedButton(onClick = onSyncTelegramNow, modifier = Modifier.weight(1f)) {
-                            Text("Sync Sekarang", fontSize = 12.sp)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = ObsidianBg),
-                    onClick = {
-                        onSaveTelegramConfig(botToken, chatId, autoSync, notifyOnTx)
                         activeDialog = ActiveSettingsDialog.NONE
                     }
                 ) {
@@ -531,7 +451,6 @@ fun SettingsScreen(
             title = { Text("Bantuan & Panduan", color = PureWhite) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("• Bot Telegram: Aktifkan toggle Real-time agar chat Telegram langsung tercatat otomatis.", fontSize = 12.sp, color = PureWhite)
                     Text("• AI Scanner: Isi Gemini API Key gratis dari Google AI Studio lalu klik Test Koneksi AI.", fontSize = 12.sp, color = PureWhite)
                     Text("• Anggaran: Buka tab Anggaran untuk mengatur batas total & per kategori pengeluaran.", fontSize = 12.sp, color = PureWhite)
                     Text("• Kalender: Ketuk ikon kalender di pojok kanan atas Beranda untuk filter tanggal tertentu.", fontSize = 12.sp, color = PureWhite)

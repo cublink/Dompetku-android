@@ -20,8 +20,6 @@ import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.service.ParsedTransactionResult
 import com.cublink.dompetku.service.ReportExporter
 import com.cublink.dompetku.worker.ReminderScheduler
-import com.cublink.dompetku.worker.TelegramPollingService
-import com.cublink.dompetku.worker.TelegramSyncWorker
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +39,6 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
     private val repo = app.repository
     private val settingsStore = app.settingsDataStore
     private val aiService = app.aiParserService
-    private val telegramService = app.telegramBotService
 
     val assets: StateFlow<List<AssetEntity>> = repo.observeAssets()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -194,10 +191,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
                 receiptPhotoUri = receiptPhotoUri,
                 source = source
             )
-            val assetName = assets.value.firstOrNull { it.id == assetId }?.name ?: "-"
-            val catName = categories.value.firstOrNull { it.id == categoryId }?.name ?: "Lainnya"
             emitMessage("${type.label} berhasil dicatat!")
-            telegramService.notifyTransactionIfEnabled(type, amount, catName, assetName, note)
         }
     }
 
@@ -251,41 +245,17 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun saveTelegramConfig(botToken: String, chatId: String, autoSync: Boolean, notifyOnTx: Boolean) {
-        viewModelScope.launch {
-            settingsStore.saveTelegramConfig(botToken, chatId, autoSync, notifyOnTx)
-            TelegramSyncWorker.schedule(app, autoSync)
-            TelegramPollingService.syncState(app, autoSync && botToken.isNotBlank())
-            emitMessage("Pengaturan Bot Telegram disimpan")
-        }
+    fun setLightTheme(light: Boolean) {
+        viewModelScope.launch { settingsStore.saveLightTheme(light) }
     }
 
-    fun syncTelegramNow() {
-        viewModelScope.launch {
-            _isBusy.value = true
-            telegramService.syncIncomingMessages().fold(
-                onSuccess = { count ->
-                    emitMessage(if (count > 0) "Sinkronisasi selesai: $count transaksi baru dari Telegram" else "Sinkronisasi selesai: belum ada pesan transaksi baru")
-                },
-                onFailure = { e ->
-                    emitMessage("Gagal sync Telegram: ${e.localizedMessage}")
-                }
-            )
-            _isBusy.value = false
-        }
+    fun saveQuickIcon(index: Int, emoji: String, color: Long) {
+        viewModelScope.launch { settingsStore.saveQuickIcon(index, emoji, color) }
     }
 
-    fun testTelegramMessage() {
+    fun saveCategoryIcon(category: CategoryEntity, emoji: String, color: Long) {
         viewModelScope.launch {
-            val s = settings.value
-            telegramService.sendMessage(
-                s.telegramBotToken,
-                s.telegramChatId,
-                "✅ <b>Dompetku terhubung!</b>\nNotifikasi & pencatatan via Telegram siap digunakan."
-            ).fold(
-                onSuccess = { emitMessage("Pesan tes berhasil dikirim ke Telegram!") },
-                onFailure = { emitMessage("Gagal kirim ke Telegram: ${it.localizedMessage}") }
-            )
+            repo.updateCategoryIcon(category.id, emoji.ifBlank { "Category" }, color)
         }
     }
 

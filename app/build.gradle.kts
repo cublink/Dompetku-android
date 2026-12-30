@@ -15,11 +15,17 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            // Build uji coba dipasang berdampingan dengan versi lama, data lama aman
+            applicationIdSuffix = ".baru"
+            manifestPlaceholders["appLabel"] = "Dompetku Baru"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -61,7 +67,6 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp)
     implementation(libs.coil.compose)
 

@@ -76,7 +76,7 @@ fun LoginScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(EmeraldDark, Color(0xFF0F172A))
+                    colors = listOf(Color(0xFF0A0A0A), Color(0xFF0F172A))
                 )
             )
             .padding(24.dp),
@@ -119,7 +119,7 @@ fun LoginScreen(
                 Spacer(Modifier.height(8.dp))
 
                 Text(
-                    text = "Catat pemasukan & pengeluaran Rupiahmu dengan AI, Scan Struk, Suara, dan Bot Telegram.",
+                    text = "Catat pemasukan & pengeluaran Rupiahmu dengan AI, Scan Struk, dan Suara.",
                     style = MaterialTheme.typography.bodyMedium.copy(color = Color(0xFFCBD5E1)),
                     textAlign = TextAlign.Center
                 )

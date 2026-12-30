@@ -16,6 +16,14 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import com.cublink.dompetku.data.local.entity.CategoryEntity
+import com.cublink.dompetku.ui.components.IconPickerDialog
+import com.cublink.dompetku.ui.components.isEmoji
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -46,7 +54,8 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.IndeterminateCheckBox
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -92,12 +101,26 @@ import com.cublink.dompetku.ui.theme.PureWhite
 import com.cublink.dompetku.util.CurrencyFormatter
 import java.util.Calendar
 
+private val invertFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            -1f, 0f, 0f, 0f, 255f,
+            0f, -1f, 0f, 0f, 255f,
+            0f, 0f, -1f, 0f, 255f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
+
 @Composable
 fun HomeScreen(
     settings: UserSettings,
     assets: List<AssetEntity>,
     transactions: List<TransactionWithDetails>,
-    onSyncTelegram: () -> Unit,
+    onToggleTheme: () -> Unit,
+    categories: List<CategoryEntity>,
+    onSaveQuickIcon: (Int, String, Long) -> Unit,
+    onSaveCategoryIcon: (CategoryEntity, String, Long) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
     onNavigateAssets: () -> Unit,
     onNavigateBudget: () -> Unit,
@@ -109,6 +132,30 @@ fun HomeScreen(
     val density = LocalDensity.current.density
 
     var selectedDateStartMs by remember { mutableStateOf<Long?>(null) }
+    var editingQuick by remember { mutableStateOf<Int?>(null) }
+    var editingCategoryId by remember { mutableStateOf<Long?>(null) }
+
+    editingQuick?.let { i ->
+        IconPickerDialog(
+            title = "Ubah ikon",
+            initialEmoji = settings.quickIcons[i],
+            initialColor = settings.quickColors[i],
+            onDismiss = { editingQuick = null },
+            onSave = { e, c -> onSaveQuickIcon(i, e, c); editingQuick = null }
+        )
+    }
+    categories.firstOrNull { it.id == editingCategoryId }?.let { cat ->
+        IconPickerDialog(
+            title = "Ikon ${cat.name}",
+            initialEmoji = if (isEmoji(cat.iconName)) cat.iconName else "",
+            initialColor = cat.colorHex,
+            onDismiss = { editingCategoryId = null },
+            onSave = { e, c ->
+                onSaveCategoryIcon(cat, e, if (c == 0L) 0xFF64748B else c)
+                editingCategoryId = null
+            }
+        )
+    }
 
     val totalWealth = assets.sumOf { it.balance }
     val animatedTotal by animateIntAsState(
@@ -258,10 +305,10 @@ fun HomeScreen(
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onSyncTelegram, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onToggleTheme, modifier = Modifier.size(34.dp)) {
                         Icon(
-                            Icons.Outlined.Sync,
-                            contentDescription = "Sync Telegram",
+                            if (settings.lightTheme) Icons.Outlined.DarkMode else Icons.Outlined.LightMode,
+                            contentDescription = "Ganti tema",
                             tint = PureWhite,
                             modifier = Modifier.size(20.dp)
                         )
@@ -300,6 +347,7 @@ fun HomeScreen(
                         Image(
                             painter = painterResource(id = R.drawable.ic_dompetku_logo),
                             contentDescription = null,
+                            colorFilter = if (settings.lightTheme) invertFilter else null,
                             modifier = Modifier
                                 .size(92.dp)
                                 .align(Alignment.CenterEnd)
@@ -350,6 +398,9 @@ fun HomeScreen(
                         QuickActionCell(
                             icon = Icons.Outlined.AddBox,
                             label = "CATAT MASUK",
+                            emoji = settings.quickIcons[0],
+                            colorHex = settings.quickColors[0],
+                            onLongClick = { editingQuick = 0 },
                             onClick = onQuickAddIncome,
                             modifier = Modifier.weight(1f)
                         )
@@ -357,6 +408,9 @@ fun HomeScreen(
                         QuickActionCell(
                             icon = Icons.Outlined.IndeterminateCheckBox,
                             label = "CATAT KELUAR",
+                            emoji = settings.quickIcons[1],
+                            colorHex = settings.quickColors[1],
+                            onLongClick = { editingQuick = 1 },
                             onClick = onQuickAddExpense,
                             modifier = Modifier.weight(1f)
                         )
@@ -364,6 +418,9 @@ fun HomeScreen(
                         QuickActionCell(
                             icon = Icons.Outlined.GridView,
                             label = "ASET",
+                            emoji = settings.quickIcons[2],
+                            colorHex = settings.quickColors[2],
+                            onLongClick = { editingQuick = 2 },
                             onClick = onNavigateAssets,
                             modifier = Modifier.weight(1f)
                         )
@@ -371,6 +428,9 @@ fun HomeScreen(
                         QuickActionCell(
                             icon = Icons.Outlined.Description,
                             label = "EKSPOR CSV",
+                            emoji = settings.quickIcons[3],
+                            colorHex = settings.quickColors[3],
+                            onLongClick = { editingQuick = 3 },
                             onClick = onQuickExportCsv,
                             modifier = Modifier.weight(1f)
                         )
@@ -413,7 +473,7 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0xFF262626))
+                        .background(CardBorder)
                 ) {
                     Box(
                         modifier = Modifier
@@ -542,7 +602,8 @@ fun HomeScreen(
             items(filteredTransactions.take(40), key = { it.transaction.id }) { item ->
                 TransactionRowCard(
                     item = item,
-                    onDelete = { onDeleteTransaction(item.transaction) }
+                    onDelete = { onDeleteTransaction(item.transaction) },
+                    onEditIcon = { item.category?.let { editingCategoryId = it.id } }
                 )
                 HorizontalDivider(
                     color = CardBorder,
@@ -554,20 +615,24 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QuickActionCell(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
+    emoji: String,
+    colorHex: Long,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
-            .clickable { onClick() }
-            .padding(vertical = 14.dp, horizontal = 4.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, contentDescription = label, tint = PureWhite, modifier = Modifier.size(20.dp))
+        CustomIcon(icon, label, emoji, colorHex)
         Spacer(Modifier.height(6.dp))
         Text(
             text = label,
@@ -577,6 +642,28 @@ private fun QuickActionCell(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun CustomIcon(fallback: ImageVector, label: String, emoji: String, colorHex: Long) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(if (colorHex != 0L) Color(colorHex).copy(alpha = 0.22f) else Color.Transparent),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isEmoji(emoji)) {
+            Text(emoji, fontSize = 17.sp)
+        } else {
+            Icon(
+                fallback,
+                contentDescription = label,
+                tint = if (colorHex != 0L) Color(colorHex) else PureWhite,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 
@@ -615,7 +702,8 @@ private fun MiniSparkline(upward: Boolean) {
 @Composable
 fun TransactionRowCard(
     item: TransactionWithDetails,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onEditIcon: () -> Unit = {}
 ) {
     val tx = item.transaction
     val isIncome = tx.type == TransactionType.INCOME
@@ -625,13 +713,12 @@ fun TransactionRowCard(
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = Icons.Outlined.ReceiptLong,
-            contentDescription = null,
-            tint = PureWhite,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.width(14.dp))
+        val category = item.category
+        val emoji = category?.iconName?.takeIf { isEmoji(it) } ?: ""
+        Box(modifier = Modifier.clickable { onEditIcon() }) {
+            CustomIcon(Icons.Outlined.ReceiptLong, "Ubah ikon kategori", emoji, category?.colorHex ?: 0L)
+        }
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.category?.name ?: tx.type.label,

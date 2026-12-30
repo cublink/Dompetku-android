@@ -43,6 +43,9 @@ interface AssetDao {
 
 @Dao
 interface CategoryDao {
+    @Query("UPDATE categories SET iconName = :icon, colorHex = :color WHERE id = :id")
+    suspend fun updateIcon(id: Long, icon: String, color: Long)
+
     @Query("SELECT * FROM categories ORDER BY isDefault DESC, name ASC")
     fun observeAll(): Flow<List<CategoryEntity>>
 

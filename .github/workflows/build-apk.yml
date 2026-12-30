@@ -2,7 +2,7 @@ name: Build Dompetku APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, fitur-baru ]
   workflow_dispatch:
 
 jobs:

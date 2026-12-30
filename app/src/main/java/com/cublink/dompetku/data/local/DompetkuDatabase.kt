@@ -60,7 +60,6 @@ abstract class DompetkuDatabase : RoomDatabase() {
                     DompetkuDatabase::class.java,
                     "dompetku.db"
                 )
-                    .enableMultiInstanceInvalidation()
                     .addMigrations(MIGRATION_1_2)
                     .build()
                     .also { INSTANCE = it }

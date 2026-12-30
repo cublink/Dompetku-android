@@ -45,6 +45,9 @@ class DompetkuRepository(private val db: DompetkuDatabase) {
         if (!category.isDefault) categoryDao.delete(category)
     }
 
+    suspend fun updateCategoryIcon(categoryId: Long, icon: String, color: Long) =
+        categoryDao.updateIcon(categoryId, icon, color)
+
     suspend fun updateCategoryBudget(categoryId: Long, budget: Long) {
         categoryDao.updateBudget(categoryId, budget.coerceAtLeast(0L))
     }

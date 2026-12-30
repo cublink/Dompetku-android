@@ -160,7 +160,7 @@ fun BudgetScreen(
                             .fillMaxWidth()
                             .height(10.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xFF2A2A2A))
+                            .background(CardBorder)
                     ) {
                         Box(
                             modifier = Modifier
@@ -309,7 +309,7 @@ fun BudgetScreen(
                             .fillMaxWidth()
                             .height(6.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFF262626))
+                            .background(CardBorder)
                     ) {
                         Box(
                             modifier = Modifier

@@ -115,10 +115,6 @@ class BootReceiver : BroadcastReceiver() {
                 if (s.alarmEnabled) {
                     ReminderScheduler.scheduleDaily(context, true, s.alarmHour, s.alarmMinute)
                 }
-                if (s.telegramAutoSyncEnabled) {
-                    TelegramSyncWorker.schedule(context, true)
-                    TelegramPollingService.syncState(context, true)
-                }
             }
         }
     }

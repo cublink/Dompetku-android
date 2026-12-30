@@ -22,16 +22,14 @@ data class UserSettings(
     val isGuestMode: Boolean = false,
     val geminiApiKey: String = "",
     val selectedAiModel: String = "gemini-2.5-flash",
-    val telegramBotToken: String = "",
-    val telegramChatId: String = "",
-    val telegramAutoSyncEnabled: Boolean = false,
-    val telegramNotifyOnTx: Boolean = true,
-    val lastTelegramUpdateId: Long = 0L,
     val alarmEnabled: Boolean = false,
     val alarmHour: Int = 20,
     val alarmMinute: Int = 0,
     val monthlyBudget: Long = 0L,
-    val googleWebClientId: String = ""
+    val googleWebClientId: String = "",
+    val lightTheme: Boolean = false,
+    val quickIcons: List<String> = List(4) { "" },
+    val quickColors: List<Long> = List(4) { 0L }
 )
 
 object AvailableAiModels {
@@ -53,16 +51,14 @@ class SettingsDataStore(private val context: Context) {
         val IS_GUEST_MODE = booleanPreferencesKey("is_guest_mode")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val SELECTED_AI_MODEL = stringPreferencesKey("selected_ai_model")
-        val TELEGRAM_BOT_TOKEN = stringPreferencesKey("telegram_bot_token")
-        val TELEGRAM_CHAT_ID = stringPreferencesKey("telegram_chat_id")
-        val TELEGRAM_AUTO_SYNC = booleanPreferencesKey("telegram_auto_sync")
-        val TELEGRAM_NOTIFY_TX = booleanPreferencesKey("telegram_notify_tx")
-        val LAST_TELEGRAM_UPDATE_ID = longPreferencesKey("last_telegram_update_id")
         val ALARM_ENABLED = booleanPreferencesKey("alarm_enabled")
         val ALARM_HOUR = intPreferencesKey("alarm_hour")
         val ALARM_MINUTE = intPreferencesKey("alarm_minute")
         val MONTHLY_BUDGET = longPreferencesKey("monthly_budget")
         val GOOGLE_WEB_CLIENT_ID = stringPreferencesKey("google_web_client_id")
+        val LIGHT_THEME = booleanPreferencesKey("light_theme")
+        fun quickIcon(i: Int) = stringPreferencesKey("quick_icon_$i")
+        fun quickColor(i: Int) = longPreferencesKey("quick_color_$i")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -74,16 +70,14 @@ class SettingsDataStore(private val context: Context) {
             isGuestMode = prefs[Keys.IS_GUEST_MODE] ?: false,
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
             selectedAiModel = prefs[Keys.SELECTED_AI_MODEL] ?: "gemini-2.5-flash",
-            telegramBotToken = prefs[Keys.TELEGRAM_BOT_TOKEN] ?: "",
-            telegramChatId = prefs[Keys.TELEGRAM_CHAT_ID] ?: "",
-            telegramAutoSyncEnabled = prefs[Keys.TELEGRAM_AUTO_SYNC] ?: false,
-            telegramNotifyOnTx = prefs[Keys.TELEGRAM_NOTIFY_TX] ?: true,
-            lastTelegramUpdateId = prefs[Keys.LAST_TELEGRAM_UPDATE_ID] ?: 0L,
             alarmEnabled = prefs[Keys.ALARM_ENABLED] ?: false,
             alarmHour = prefs[Keys.ALARM_HOUR] ?: 20,
             alarmMinute = prefs[Keys.ALARM_MINUTE] ?: 0,
             monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0L,
-            googleWebClientId = prefs[Keys.GOOGLE_WEB_CLIENT_ID] ?: ""
+            googleWebClientId = prefs[Keys.GOOGLE_WEB_CLIENT_ID] ?: "",
+            lightTheme = prefs[Keys.LIGHT_THEME] ?: false,
+            quickIcons = List(4) { i -> prefs[Keys.quickIcon(i)] ?: "" },
+            quickColors = List(4) { i -> prefs[Keys.quickColor(i)] ?: 0L }
         )
     }
 
@@ -124,23 +118,14 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun saveTelegramConfig(
-        botToken: String,
-        chatId: String,
-        autoSync: Boolean,
-        notifyOnTx: Boolean
-    ) {
-        context.dataStore.edit {
-            it[Keys.TELEGRAM_BOT_TOKEN] = botToken.trim()
-            it[Keys.TELEGRAM_CHAT_ID] = chatId.trim()
-            it[Keys.TELEGRAM_AUTO_SYNC] = autoSync
-            it[Keys.TELEGRAM_NOTIFY_TX] = notifyOnTx
-        }
+    suspend fun saveLightTheme(light: Boolean) {
+        context.dataStore.edit { it[Keys.LIGHT_THEME] = light }
     }
 
-    suspend fun updateLastTelegramUpdateId(updateId: Long) {
+    suspend fun saveQuickIcon(index: Int, emoji: String, color: Long) {
         context.dataStore.edit {
-            it[Keys.LAST_TELEGRAM_UPDATE_ID] = updateId
+            it[Keys.quickIcon(index)] = emoji
+            it[Keys.quickColor(index)] = color
         }
     }
 
