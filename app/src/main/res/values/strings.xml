@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Dompetku</string>
+    <!-- Isi dengan Web Client ID dari Google Cloud Console untuk mengaktifkan Google Sign-In penuh -->
+    <string name="google_web_client_id" translatable="false">YOUR_GOOGLE_WEB_CLIENT_ID.apps.googleusercontent.com</string>
+</resources>

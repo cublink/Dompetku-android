@@ -1,0 +1,21 @@
+package com.cublink.dompetku.data.model
+
+enum class AssetType(val label: String) {
+    CASH("Cash"),
+    SAVINGS("Tabungan"),
+    INVESTMENT("Investasi"),
+    OTHER("Lainnya")
+}
+
+enum class TransactionType(val label: String) {
+    INCOME("Pemasukan"),
+    EXPENSE("Pengeluaran")
+}
+
+enum class TransactionSource(val label: String) {
+    MANUAL("Manual"),
+    AI_RECEIPT("Scan Struk AI"),
+    AI_VOICE("Suara AI"),
+    AI_TEXT("Teks AI"),
+    TELEGRAM("Bot Telegram")
+}
