@@ -34,6 +34,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".widget.QuickAddActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Dompetku.Popup"
+            android:windowSoftInputMode="adjustResize" />
+
         <receiver
             android:name=".worker.ReminderReceiver"
             android:exported="false" />

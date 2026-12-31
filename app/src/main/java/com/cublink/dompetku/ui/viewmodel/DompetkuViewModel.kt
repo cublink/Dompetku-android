@@ -227,6 +227,11 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Versi yang ditunggu sampai selesai, supaya pop up widget baru ditutup setelah data tersimpan. */
+    suspend fun saveTransactionsNow(drafts: List<TransactionDraft>) {
+        repo.recordAll(drafts.map { withRoute(it) })
+    }
+
     fun updateTransaction(old: TransactionEntity, draft: TransactionDraft) {
         viewModelScope.launch {
             val d = withRoute(draft)

@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Dompetku" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Latar tembus pandang untuk pop up dari widget -->
+    <style name="Theme.Dompetku.Popup" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
 </resources>
