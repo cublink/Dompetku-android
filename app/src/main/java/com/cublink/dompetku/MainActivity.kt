@@ -165,6 +165,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
     val selectedItems = transactions.filter { it.transaction.id in selection }
     val selectedIds = selectedItems.map { it.transaction.id }.toSet()
     val selecting = selectedIds.isNotEmpty()
+    // Halaman detail aset menutupi navigasi bawah dan tombol +
+    var assetDetailOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = selecting) { selection = emptySet() }
     var fabExpanded by remember { mutableStateOf(false) }
     var showTxSheet by remember { mutableStateOf(false) }
@@ -181,7 +183,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
         containerColor = ObsidianBg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar(
+            if (!assetDetailOpen) NavigationBar(
                 containerColor = CharcoalSurface,
                 tonalElevation = 0.dp
             ) {
@@ -230,7 +232,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
             }
         },
         floatingActionButton = {
-            if (!selecting) Column(
+            if (!selecting && !assetDetailOpen) Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -300,7 +302,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
         ) {
             HorizontalPager(
                 state = pagerState,
-                userScrollEnabled = !selecting,
+                userScrollEnabled = !selecting && !assetDetailOpen,
                 modifier = Modifier.fillMaxSize()
             ) { tab ->
                 when (tab) {
@@ -352,7 +354,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         transactions = transactions,
                         onDeleteAsset = { vm.deleteAsset(it) },
                         onRestoreAsset = { vm.restoreAsset(it) },
-                        onTransfer = { vm.recordTransactions(listOf(it)) }
+                        settings = settings,
+                        onDetailOpen = { assetDetailOpen = it }
                     )
                     2 -> BudgetScreen(
                         monthlyBudget = settings.monthlyBudget,

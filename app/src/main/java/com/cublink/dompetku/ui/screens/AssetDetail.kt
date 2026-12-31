@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,8 +60,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.cublink.dompetku.data.local.entity.AssetEntity
 import com.cublink.dompetku.data.local.entity.TransactionWithDetails
@@ -86,7 +85,6 @@ internal fun AssetDetailDialog(
     hidden: Boolean,
     target: Long,
     onTarget: (Long) -> Unit,
-    onTransfer: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     fun money(v: Long) = if (hidden) "Rp ••••" else CurrencyFormatter.formatRupiah(v)
@@ -125,10 +123,7 @@ internal fun AssetDetailDialog(
     val dateFormat = SimpleDateFormat("d MMM yyyy", Locale("id", "ID"))
     val cardShape = RoundedCornerShape(24.dp)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    BackHandler(onBack = onDismiss)
         Surface(color = ObsidianBg, contentColor = PureWhite, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.imePadding()) {
                 Row(
@@ -280,18 +275,12 @@ internal fun AssetDetailDialog(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (onTransfer != null) {
-                        BottomButton("Transfer", Icons.Outlined.SwapHoriz, true, onTransfer, Modifier.weight(1f))
-                    }
-                    BottomButton("Tutup", Icons.Outlined.Close, false, onDismiss, Modifier.weight(1f))
-                }
+                BottomButton(
+                    "Tutup", Icons.Outlined.Close, false, onDismiss,
+                    Modifier.fillMaxWidth().padding(14.dp)
+                )
             }
         }
-    }
 }
 
 @Composable
