@@ -1,6 +1,14 @@
 package com.cublink.dompetku.ui.screens
 
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.cublink.dompetku.ui.theme.CardBorder
+import com.cublink.dompetku.ui.theme.MutedText
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberUpdatedState
@@ -9,13 +17,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import com.cublink.dompetku.data.model.TransactionDraft
 import com.cublink.dompetku.data.model.TransactionSource
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import com.cublink.dompetku.data.model.TransactionType
 import java.text.SimpleDateFormat
@@ -51,8 +58,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAPhoto
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -152,7 +157,7 @@ fun AssetsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         "Sumber Aset",
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
@@ -168,7 +173,9 @@ fun AssetsScreen(
                         editingAsset = null
                         showAssetDialog = true
                     },
-                    shape = RoundedCornerShape(14.dp)
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 24.dp),
+                    modifier = Modifier.height(48.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
@@ -178,7 +185,7 @@ fun AssetsScreen(
         }
 
         item {
-            TotalCard(activeAssets, hidden) {
+            TotalCard(activeAssets, transactions, hidden) {
                 hidden = !hidden
                 prefs.edit().putBoolean("hidden", hidden).apply()
             }
@@ -186,9 +193,9 @@ fun AssetsScreen(
 
         items(activeAssets, key = { it.id }) { asset ->
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(1.dp, CardBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .zIndex(if (dragId == asset.id) 1f else 0f)
@@ -206,7 +213,7 @@ fun AssetsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!asset.photoUri.isNullOrBlank()) {
@@ -223,7 +230,8 @@ fun AssetsScreen(
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(asset.colorHex).copy(alpha = 0.16f)),
+                                .background(Color(asset.colorHex).copy(alpha = 0.24f))
+                                .border(1.dp, Color(asset.colorHex).copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -244,8 +252,8 @@ fun AssetsScreen(
                         )
                         Text(
                             text = asset.type.label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MutedText
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -273,16 +281,14 @@ fun AssetsScreen(
                         }
                     }
 
-                    IconButton(onClick = {
+                    Spacer(Modifier.width(8.dp))
+                    SquareIconButton(Icons.Outlined.Edit, "Edit Aset") {
                         editingAsset = asset
                         showAssetDialog = true
-                    }) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit Aset")
                     }
                     if (activeAssets.size > 1) {
-                        IconButton(onClick = { removingAsset = asset }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus Aset")
-                        }
+                        Spacer(Modifier.width(10.dp))
+                        SquareIconButton(Icons.Outlined.DeleteOutline, "Hapus Aset") { removingAsset = asset }
                     }
                 }
             }
@@ -510,38 +516,129 @@ private fun assetIcon(type: AssetType) = when (type) {
 }
 
 @Composable
-private fun TotalCard(assets: List<AssetEntity>, hidden: Boolean, onToggle: () -> Unit) {
+private fun SquareIconButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = label, tint = MutedText, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Persentase perubahan total aset sejak awal hari ini; null kalau awalnya nol tapi sekarang berubah. */
+private fun todayChange(assets: List<AssetEntity>, transactions: List<TransactionWithDetails>): Double? {
+    val dayStart = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val dayEnd = Calendar.getInstance().apply {
+        timeInMillis = dayStart
+        add(Calendar.DAY_OF_MONTH, 1)
+    }.timeInMillis
+    val ids = assets.map { it.id }.toSet()
+    var change = 0L
+    transactions.map { it.transaction }
+        .filter { it.timestamp >= dayStart && it.timestamp < dayEnd }
+        .forEach { tx ->
+            when (tx.type) {
+                TransactionType.INCOME, TransactionType.ADJUSTMENT -> if (tx.assetId in ids) change += tx.amount
+                TransactionType.EXPENSE -> if (tx.assetId in ids) change -= tx.amount
+                TransactionType.TRANSFER -> {
+                    if (tx.assetId in ids) change -= tx.amount
+                    if (tx.toAssetId in ids) change += tx.amount
+                }
+            }
+        }
+    if (change == 0L) return 0.0
+    val before = assets.sumOf { it.balance } - change
+    return if (before == 0L) null else change * 100.0 / kotlin.math.abs(before)
+}
+
+@Composable
+private fun TotalCard(
+    assets: List<AssetEntity>,
+    transactions: List<TransactionWithDetails>,
+    hidden: Boolean,
+    onToggle: () -> Unit
+) {
     fun money(v: Long) = if (hidden) "Rp ••••" else CurrencyFormatter.formatRupiah(v)
     // Porsi dihitung dari saldo positif saja
     val positive = assets.sumOf { it.balance.coerceAtLeast(0L) }
-    Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    var expanded by remember { mutableStateOf(false) }
+    val change = todayChange(assets, transactions)
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, CardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .clickable { expanded = !expanded }
+    ) {
+        Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Total Aset", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                Text("Total Aset", style = MaterialTheme.typography.bodyMedium, color = MutedText, modifier = Modifier.weight(1f))
                 IconButton(onClick = onToggle) {
                     Icon(
-                        if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = if (hidden) "Tampilkan saldo" else "Sembunyikan saldo"
+                        if (hidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = if (hidden) "Tampilkan saldo" else "Sembunyikan saldo",
+                        tint = MutedText,
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
+            Spacer(Modifier.height(8.dp))
             Text(
                 money(assets.sumOf { it.balance }),
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
+                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold)
             )
-            AssetType.entries.forEach { type ->
-                val sum = assets.filter { it.type == type }.sumOf { it.balance.coerceAtLeast(0L) }
-                if (sum > 0L) {
-                    val share = sum.toFloat() / positive
-                    Text(
-                        "${type.label} ${Math.round(share * 100)}% · ${money(sum)}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if ((change ?: 0.0) < 0.0) Icons.Rounded.TrendingDown else Icons.Rounded.TrendingUp,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    change?.let { (if (it >= 0) "+" else "") + percentText(it) + "%" } ?: "Baru",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(" hari ini", style = MaterialTheme.typography.bodyMedium, color = MutedText)
+            }
+            // Ketuk kartu untuk melihat porsi per tipe aset
+            if (expanded) {
+                Column(
+                    Modifier.padding(top = 12.dp, end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssetType.entries.forEach { type ->
+                        val sum = assets.filter { it.type == type }.sumOf { it.balance.coerceAtLeast(0L) }
+                        if (sum > 0L) {
+                            val share = sum.toFloat() / positive
+                            Text(
+                                "${type.label} ${Math.round(share * 100)}% · ${money(sum)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun percentText(value: Double): String {
+    val rounded = Math.round(value * 10) / 10.0
+    return if (rounded == Math.floor(rounded)) rounded.toLong().toString()
+    else rounded.toString().replace('.', ',')
 }
 
 @Composable
