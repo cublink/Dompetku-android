@@ -1,0 +1,102 @@
+package com.cublink.dompetku.data.backup
+
+import com.cublink.dompetku.data.local.entity.AssetEntity
+import com.cublink.dompetku.data.local.entity.CategoryEntity
+import com.cublink.dompetku.data.local.entity.TransactionEntity
+import com.cublink.dompetku.data.model.AssetType
+import com.cublink.dompetku.data.model.TransactionSource
+import com.cublink.dompetku.data.model.TransactionType
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class BackupData(
+    val assets: List<AssetEntity>,
+    val categories: List<CategoryEntity>,
+    val transactions: List<TransactionEntity>,
+    val monthlyBudget: Long
+)
+
+/** Format file cadangan (JSON). Foto struk dan API key sengaja tidak ikut. */
+object BackupCodec {
+    private const val APP = "dompetku"
+    private const val VERSION = 1
+
+    fun encode(data: BackupData): String = JSONObject()
+        .put("app", APP)
+        .put("version", VERSION)
+        .put("monthlyBudget", data.monthlyBudget)
+        .put("assets", JSONArray(data.assets.map {
+            JSONObject()
+                .put("id", it.id).put("name", it.name).put("type", it.type.name)
+                .put("balance", it.balance).put("iconName", it.iconName)
+                .put("colorHex", it.colorHex).put("createdAt", it.createdAt)
+        }))
+        .put("categories", JSONArray(data.categories.map {
+            JSONObject()
+                .put("id", it.id).put("name", it.name).put("type", it.type.name)
+                .put("iconName", it.iconName).put("colorHex", it.colorHex)
+                .put("isDefault", it.isDefault).put("monthlyBudget", it.monthlyBudget)
+        }))
+        .put("transactions", JSONArray(data.transactions.map {
+            JSONObject()
+                .put("id", it.id).put("type", it.type.name).put("amount", it.amount)
+                .put("assetId", it.assetId).put("categoryId", it.categoryId ?: JSONObject.NULL)
+                .put("note", it.note).put("timestamp", it.timestamp).put("source", it.source.name)
+                .put("toAssetId", it.toAssetId ?: JSONObject.NULL)
+        }))
+        .toString()
+
+    /** Melempar exception jika file bukan cadangan Dompetku yang utuh. */
+    fun decode(text: String): BackupData {
+        val root = JSONObject(text)
+        require(root.getString("app") == APP) { "Bukan file cadangan Dompetku" }
+        require(root.getInt("version") <= VERSION) { "Cadangan dibuat oleh versi aplikasi yang lebih baru" }
+
+        fun <T> list(key: String, map: (JSONObject) -> T): List<T> {
+            val array = root.getJSONArray(key)
+            return (0 until array.length()).map { map(array.getJSONObject(it)) }
+        }
+        fun JSONObject.longOrNull(key: String): Long? = if (isNull(key)) null else getLong(key)
+
+        val assets = list("assets") {
+            AssetEntity(
+                id = it.getLong("id"),
+                name = it.getString("name"),
+                type = AssetType.valueOf(it.getString("type")),
+                balance = it.getLong("balance"),
+                iconName = it.getString("iconName"),
+                colorHex = it.getLong("colorHex"),
+                createdAt = it.getLong("createdAt")
+            )
+        }
+        val categories = list("categories") {
+            CategoryEntity(
+                id = it.getLong("id"),
+                name = it.getString("name"),
+                type = TransactionType.valueOf(it.getString("type")),
+                iconName = it.getString("iconName"),
+                colorHex = it.getLong("colorHex"),
+                isDefault = it.getBoolean("isDefault"),
+                monthlyBudget = it.getLong("monthlyBudget")
+            )
+        }
+        val categoryIds = categories.map { it.id }.toSet()
+        val transactions = list("transactions") {
+            TransactionEntity(
+                id = it.getLong("id"),
+                type = TransactionType.valueOf(it.getString("type")),
+                amount = it.getLong("amount"),
+                assetId = it.getLong("assetId"),
+                categoryId = it.longOrNull("categoryId")?.takeIf { id -> id in categoryIds },
+                note = it.getString("note"),
+                timestamp = it.getLong("timestamp"),
+                source = TransactionSource.valueOf(it.getString("source")),
+                toAssetId = it.longOrNull("toAssetId")
+            )
+        }
+        val assetIds = assets.map { it.id }.toSet()
+        require(assets.isNotEmpty() && transactions.all { it.assetId in assetIds }) { "File cadangan tidak lengkap" }
+
+        return BackupData(assets, categories, transactions, root.getLong("monthlyBudget"))
+    }
+}

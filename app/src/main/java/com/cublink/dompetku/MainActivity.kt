@@ -367,6 +367,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                     )
                     4 -> SettingsScreen(
                         settings = settings,
+                        onExportBackup = { vm.exportBackup(it) },
+                        onImportBackup = { vm.importBackup(it) },
                         onSaveAiConfig = { k, m -> vm.saveAiConfig(k, m) },
                         onTestAi = { k, m -> vm.testAiConnection(k, m) },
                         onSaveGoogleClientId = { vm.saveGoogleWebClientId(it) },

@@ -1,6 +1,7 @@
 package com.cublink.dompetku.data.repository
 
 import androidx.room.withTransaction
+import com.cublink.dompetku.data.backup.BackupData
 import com.cublink.dompetku.data.local.DompetkuDatabase
 import com.cublink.dompetku.data.local.entity.AssetEntity
 import com.cublink.dompetku.data.local.entity.CategoryEntity
@@ -79,6 +80,22 @@ class DompetkuRepository(private val db: DompetkuDatabase) {
             )
             assetDao.adjustBalance(assetId, delta)
             id
+        }
+    }
+
+    suspend fun snapshot(monthlyBudget: Long): BackupData = db.withTransaction {
+        BackupData(assetDao.getAllOnce(), categoryDao.getAllOnce(), transactionDao.getAllOnce(), monthlyBudget)
+    }
+
+    /** Mengganti seluruh data. Jika ada yang gagal, data lama tetap utuh. */
+    suspend fun restore(data: BackupData) {
+        db.withTransaction {
+            transactionDao.deleteAll()
+            categoryDao.deleteAll()
+            assetDao.deleteAll()
+            assetDao.insertAll(data.assets)
+            categoryDao.insertAll(data.categories)
+            data.transactions.forEach { transactionDao.insert(it) }
         }
     }
 

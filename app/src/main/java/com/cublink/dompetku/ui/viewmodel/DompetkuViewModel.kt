@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlinx.coroutines.flow.first
+import com.cublink.dompetku.data.backup.BackupCodec
 import java.util.Calendar
 
 class DompetkuViewModel(application: Application) : AndroidViewModel(application) {
@@ -65,6 +67,35 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
 
     fun emitMessage(msg: String) {
         viewModelScope.launch { _toastMessage.emit(msg) }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val data = repo.snapshot(settingsStore.settingsFlow.first().monthlyBudget)
+                    val out = app.contentResolver.openOutputStream(uri, "wt") ?: error("File tidak bisa ditulis")
+                    out.bufferedWriter().use { it.write(BackupCodec.encode(data)) }
+                    data.transactions.size
+                }
+            }.onSuccess { emitMessage("Cadangan tersimpan ($it transaksi)") }
+                .onFailure { emitMessage("Gagal mencadangkan: ${it.message}") }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val input = app.contentResolver.openInputStream(uri) ?: error("File tidak bisa dibuka")
+                    val data = BackupCodec.decode(input.bufferedReader().use { it.readText() })
+                    repo.restore(data)
+                    settingsStore.saveMonthlyBudget(data.monthlyBudget)
+                    data.transactions.size
+                }
+            }.onSuccess { emitMessage("Data dipulihkan ($it transaksi)") }
+                .onFailure { emitMessage("Gagal impor, data lama tidak diubah: ${it.message}") }
+        }
     }
 
     fun signInWithGoogle(activityContext: Context) {

@@ -67,6 +67,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MenuAnchorType
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.FileDownload
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import coil.compose.AsyncImage
 import com.cublink.dompetku.BuildConfig
 import com.cublink.dompetku.data.local.AvailableAiModels
@@ -98,10 +106,34 @@ fun SettingsScreen(
     categories: List<CategoryEntity>,
     onAddCategory: (String, TransactionType, Long) -> Unit,
     onDeleteCategory: (CategoryEntity) -> Unit,
-    onSaveCategoryIcon: (CategoryEntity, String, Long) -> Unit
+    onSaveCategoryIcon: (CategoryEntity, String, Long) -> Unit,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit
 ) {
     val context = LocalContext.current
     var activeDialog by remember { mutableStateOf(ActiveSettingsDialog.NONE) }
+    var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    val createBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(onExportBackup) }
+    val openBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> pendingImport = uri }
+
+    pendingImport?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("Ganti semua data?") },
+            text = { Text("Semua aset, kategori, dan transaksi saat ini akan diganti dengan isi file cadangan.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onImportBackup(uri)
+                    pendingImport = null
+                }) { Text("Impor") }
+            },
+            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Batal") } }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -257,6 +289,27 @@ fun SettingsScreen(
                         String.format("Aktif setiap jam %02d:%02d", settings.alarmHour, settings.alarmMinute)
                     } else "Nonaktif",
                     onClick = { activeDialog = ActiveSettingsDialog.ALARM }
+                )
+            }
+        }
+
+        item {
+            SettingsGroupCard(title = "Data & Cadangan") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.FileUpload,
+                    title = "Cadangkan Data",
+                    subtitle = "Simpan ke file (HP atau Google Drive)",
+                    onClick = {
+                        val date = SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date())
+                        createBackup.launch("dompetku-$date.json")
+                    }
+                )
+                HorizontalDivider(color = CardBorder, thickness = 0.75.dp)
+                SettingsRowItem(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "Impor Data",
+                    subtitle = "Pulihkan dari file cadangan",
+                    onClick = { openBackup.launch(arrayOf("*/*")) }
                 )
             }
         }

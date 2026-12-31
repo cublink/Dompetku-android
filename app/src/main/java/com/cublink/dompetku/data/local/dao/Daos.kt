@@ -37,6 +37,9 @@ interface AssetDao {
     @Delete
     suspend fun delete(asset: AssetEntity)
 
+    @Query("DELETE FROM assets")
+    suspend fun deleteAll()
+
     @Query("UPDATE assets SET balance = balance + :delta WHERE id = :assetId")
     suspend fun adjustBalance(assetId: Long, delta: Long)
 }
@@ -64,6 +67,12 @@ interface CategoryDao {
     @Delete
     suspend fun delete(category: CategoryEntity)
 
+    @Query("SELECT * FROM categories")
+    suspend fun getAllOnce(): List<CategoryEntity>
+
+    @Query("DELETE FROM categories")
+    suspend fun deleteAll()
+
     @Query("UPDATE categories SET monthlyBudget = :budget WHERE id = :categoryId")
     suspend fun updateBudget(categoryId: Long, budget: Long)
 }
@@ -81,6 +90,12 @@ interface TransactionDao {
     @Transaction
     @Query("SELECT * FROM transactions WHERE timestamp BETWEEN :startMs AND :endMs ORDER BY timestamp DESC")
     suspend fun getBetweenOnce(startMs: Long, endMs: Long): List<TransactionWithDetails>
+
+    @Query("SELECT * FROM transactions")
+    suspend fun getAllOnce(): List<TransactionEntity>
+
+    @Query("DELETE FROM transactions")
+    suspend fun deleteAll()
 
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getById(id: Long): TransactionEntity?
