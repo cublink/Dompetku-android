@@ -9,6 +9,16 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.geometry.Offset
 import android.Manifest
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.AnimatedContent
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -68,8 +78,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -145,6 +153,9 @@ private fun assetIconFor(type: AssetType): ImageVector = when (type) {
     AssetType.INVESTMENT -> Icons.Outlined.TrendingUp
     AssetType.OTHER -> Icons.Outlined.GridView
 }
+
+/** Urutan tab, sekaligus urutan geser. */
+private val typeTabs = listOf(TransactionType.INCOME, TransactionType.TRANSFER, TransactionType.EXPENSE)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -364,15 +375,6 @@ fun TransactionSheet(
         if (granted) launchCameraSafely() else onMessage("Izin kamera diperlukan untuk scan struk")
     }
 
-    val chipColors = FilterChipDefaults.filterChipColors(
-        containerColor = CharcoalSurface,
-        labelColor = PureWhite,
-        iconColor = PureWhite,
-        selectedContainerColor = PureWhite,
-        selectedLabelColor = ObsidianBg,
-        selectedLeadingIconColor = ObsidianBg
-    )
-
     // Sisa geseran ke bawah ditahan di sini supaya pop up tidak tertutup karena swipe
     val blockSwipeDismiss = remember {
         object : NestedScrollConnection {
@@ -396,6 +398,22 @@ fun TransactionSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .nestedScroll(blockSwipeDismiss)
+                // Geser kiri/kanan untuk ganti jenis transaksi
+                .pointerInput(Unit) {
+                    val threshold = 60.dp.toPx()
+                    var dragged = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragged = 0f },
+                        onDragEnd = {
+                            val step = when {
+                                dragged <= -threshold -> 1
+                                dragged >= threshold -> -1
+                                else -> 0
+                            }
+                            txType = typeTabs.getOrElse(typeTabs.indexOf(txType) + step) { txType }
+                        }
+                    ) { _, amount -> dragged += amount }
+                }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -411,26 +429,7 @@ fun TransactionSheet(
                 }
             }
 
-            // Toggle Pemasukan / Transfer / Pengeluaran
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(TransactionType.INCOME, TransactionType.TRANSFER, TransactionType.EXPENSE).forEach { t ->
-                    FilterChip(
-                        selected = txType == t,
-                        onClick = {
-                            txType = t
-                        },
-                        colors = chipColors,
-                        modifier = Modifier.weight(1f),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = txType == t,
-                            borderColor = CardBorder,
-                            selectedBorderColor = PureWhite
-                        ),
-                        label = { Text(t.label, fontWeight = FontWeight.Medium) }
-                    )
-                }
-            }
+            TypeSelector(selected = txType, onSelect = { txType = it })
 
             // Nominal
             OutlinedTextField(
@@ -447,122 +446,68 @@ fun TransactionSheet(
                 Text("Harga perkiraan pasaran, sesuaikan dengan yang kamu bayar.", color = MutedText, fontSize = 12.sp)
             }
 
-            if (txType != TransactionType.TRANSFER) {
-                // Kategori / Sumber Pemasukan dengan ikon
-                Text(
-                    text = if (txType == TransactionType.INCOME) "Sumber Pemasukan" else "Kategori Pengeluaran",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MutedText
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+            AnimatedContent(
+                targetState = txType,
+                transitionSpec = {
+                    val dir = if (typeTabs.indexOf(targetState) > typeTabs.indexOf(initialState)) 1 else -1
+                    (slideInHorizontally { dir * it / 3 } + fadeIn()) togetherWith
+                        (slideOutHorizontally { -dir * it / 3 } + fadeOut())
+                },
+                label = "txTypeContent"
+            ) { type ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    filteredCategories.forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategoryId == cat.id,
-                            onClick = { pickedCategoryId = cat.id },
-                            colors = chipColors,
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selectedCategoryId == cat.id,
-                                borderColor = CardBorder,
-                                selectedBorderColor = PureWhite
-                            ),
-                            leadingIcon = {
-                                if (isEmoji(cat.iconName)) {
-                                    Text(cat.iconName)
-                                } else {
-                                    Icon(
-                                        imageVector = categoryIconFor(cat.name),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            },
-                            label = { Text(cat.name, fontSize = 12.sp) }
-                        )
-                    }
-                }
-
-                // Sumber Aset dengan ikon
-                Text(
-                    text = if (txType == TransactionType.INCOME) "Masuk ke Aset" else "Sumber Aset Digunakan",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MutedText
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    uniqueAssets.forEach { asset ->
-                        FilterChip(
-                            selected = selectedAssetId == asset.id,
-                            onClick = { selectedAssetId = asset.id },
-                            colors = chipColors,
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selectedAssetId == asset.id,
-                                borderColor = CardBorder,
-                                selectedBorderColor = PureWhite
-                            ),
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = assetIconFor(asset.type),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text("${asset.name} (${CurrencyFormatter.formatRupiah(asset.balance)})", fontSize = 12.sp) }
-                        )
-                    }
-                }
-            } else {
-                listOf(true, false).forEach { isFrom ->
-                    Text(
-                        text = if (isFrom) "Dari Aset / Dompet" else "Ke Aset / Dompet",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MutedText
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        uniqueAssets.forEach { asset ->
-                            val selected = asset.id == if (isFrom) selectedAssetId else toAssetId
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    if (isFrom) selectedAssetId = asset.id else pickedToId = asset.id
-                                },
-                                colors = chipColors,
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
+                    if (type != TransactionType.TRANSFER) {
+                        // Kategori / Sumber Pemasukan dengan ikon
+                        val shown = categories.filter { it.type == type }.distinctBy { it.name.lowercase() }
+                        val activeId = shown.firstOrNull { it.id == pickedCategoryId }?.id ?: shown.firstOrNull()?.id
+                        SectionLabel(if (type == TransactionType.INCOME) "Sumber Pemasukan" else "Kategori Pengeluaran")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            shown.forEach { cat ->
+                                val selected = activeId == cat.id
+                                ChoiceCard(
                                     selected = selected,
-                                    borderColor = CardBorder,
-                                    selectedBorderColor = PureWhite
-                                ),
-                                leadingIcon = {
-                                    Icon(assetIconFor(asset.type), contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                label = { Text(asset.name, fontSize = 12.sp) }
+                                    onClick = { pickedCategoryId = cat.id },
+                                    title = cat.name,
+                                    icon = {
+                                        if (isEmoji(cat.iconName)) {
+                                            Text(cat.iconName)
+                                        } else {
+                                            Icon(categoryIconFor(cat.name), contentDescription = null, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        SectionLabel(if (type == TransactionType.INCOME) "Masuk ke Aset" else "Sumber Aset Digunakan")
+                        AssetGrid(uniqueAssets, selectedAssetId) { selectedAssetId = it }
+                    } else {
+                        SectionLabel("Dari Aset / Dompet")
+                        AssetGrid(uniqueAssets, selectedAssetId) { selectedAssetId = it }
+                        SectionLabel("Ke Aset / Dompet")
+                        AssetGrid(uniqueAssets, toAssetId) { pickedToId = it }
+                        if (selectedAssetId == toAssetId) {
+                            Text("Aset asal dan tujuan harus berbeda.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                        }
+                        if (editing == null) {
+                            SectionLabel("Biaya Admin (opsional)")
+                            OutlinedTextField(
+                                value = feeStr,
+                                onValueChange = { feeStr = it.filter { ch -> ch.isDigit() } },
+                                placeholder = { Text("Biaya Admin (opsional)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
-                }
-                if (selectedAssetId == toAssetId) {
-                    Text("Aset asal dan tujuan harus berbeda.", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
-                }
-                if (editing == null) {
-                    OutlinedTextField(
-                        value = feeStr,
-                        onValueChange = { feeStr = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Biaya Admin (opsional)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
 
@@ -787,9 +732,13 @@ fun TransactionSheet(
                     },
                     border = BorderStroke(1.dp, CardBorder),
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
                 ) {
-                    Text("+ Tambah ke daftar (input banyak)", color = PureWhite)
+                    Icon(Icons.Outlined.Add, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Tambah ke daftar (input banyak)", color = PureWhite)
                 }
             }
 
@@ -872,7 +821,7 @@ fun TransactionSheet(
                 Text(
                     when {
                         editing != null -> "Simpan Perubahan"
-                        drafts.isEmpty() -> "Simpan ${txType.label}"
+                        drafts.isEmpty() -> "Simpan"
                         else -> "Simpan $total transaksi"
                     },
                     fontWeight = FontWeight.Bold
@@ -880,6 +829,102 @@ fun TransactionSheet(
             }
 
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MutedText)
+}
+
+@Composable
+private fun TypeSelector(selected: TransactionType, onSelect: (TransactionType) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(CardBorder.copy(alpha = 0.7f))
+            .padding(4.dp)
+    ) {
+        typeTabs.forEach { type ->
+            val active = type == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) PureWhite else Color.Transparent)
+                    .clickable { onSelect(type) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    type.label,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (active) ObsidianBg else PureWhite,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/** Kartu pilihan untuk kategori (satu baris) dan aset (dengan saldo di baris kedua). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChoiceCard(
+    selected: Boolean,
+    onClick: () -> Unit,
+    title: String,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null
+) {
+    val content = if (selected) ObsidianBg else PureWhite
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) PureWhite else CharcoalSurface,
+        contentColor = content,
+        border = BorderStroke(1.dp, if (selected) PureWhite else CardBorder),
+        modifier = modifier.height(if (subtitle == null) 44.dp else 56.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (subtitle == null) 14.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            icon()
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle != null) {
+                    Text(subtitle, fontSize = 11.sp, color = content.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** Aset disusun tiga kolom sama lebar. */
+@Composable
+private fun AssetGrid(assets: List<AssetEntity>, selectedId: Long, onSelect: (Long) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        assets.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { asset ->
+                    ChoiceCard(
+                        selected = selectedId == asset.id,
+                        onClick = { onSelect(asset.id) },
+                        title = asset.name,
+                        subtitle = "(${CurrencyFormatter.formatRupiah(asset.balance)})",
+                        icon = { Icon(assetIconFor(asset.type), contentDescription = null, modifier = Modifier.size(20.dp)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }
