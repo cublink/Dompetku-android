@@ -1,6 +1,15 @@
 package com.cublink.dompetku.ui.screens
 
 import android.net.Uri
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.TrendingUp
+import com.cublink.dompetku.data.model.TransactionType
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +84,7 @@ fun AssetsScreen(
     onRestoreAsset: (AssetEntity) -> Unit
 ) {
     val (archivedAssets, activeAssets) = assets.partition { it.archived }
+    var detailAsset by remember { mutableStateOf<AssetEntity?>(null) }
     var removingAsset by remember { mutableStateOf<AssetEntity?>(null) }
     var editingAsset by remember { mutableStateOf<AssetEntity?>(null) }
     var showAssetDialog by remember { mutableStateOf(false) }
@@ -115,12 +125,14 @@ fun AssetsScreen(
             }
         }
 
+        item { TotalCard(activeAssets) }
+
         items(activeAssets, key = { it.id }) { asset ->
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().clickable { detailAsset = asset }
             ) {
                 Row(
                     modifier = Modifier
@@ -146,7 +158,7 @@ fun AssetsScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Rounded.AccountBalanceWallet,
+                                assetIcon(asset.type),
                                 contentDescription = null,
                                 tint = Color(asset.colorHex),
                                 modifier = Modifier.size(28.dp)
@@ -174,6 +186,13 @@ fun AssetsScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         )
+                        if (asset.balance < 0L) {
+                            Text(
+                                "⚠ Saldo minus",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
 
                     IconButton(onClick = {
@@ -213,6 +232,10 @@ fun AssetsScreen(
                 }
             }
         }
+    }
+
+    detailAsset?.let { asset ->
+        AssetDetailDialog(asset, transactions) { detailAsset = null }
     }
 
     removingAsset?.let { asset ->
@@ -382,5 +405,106 @@ private fun AssetEditDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
+    )
+}
+
+private fun assetIcon(type: AssetType) = when (type) {
+    AssetType.CASH -> Icons.Rounded.Payments
+    AssetType.SAVINGS -> Icons.Rounded.Savings
+    AssetType.INVESTMENT -> Icons.Rounded.TrendingUp
+    AssetType.OTHER -> Icons.Rounded.AccountBalanceWallet
+}
+
+@Composable
+private fun TotalCard(assets: List<AssetEntity>) {
+    // Porsi dihitung dari saldo positif saja
+    val positive = assets.sumOf { it.balance.coerceAtLeast(0L) }
+    Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Total Aset", style = MaterialTheme.typography.labelMedium)
+            Text(
+                CurrencyFormatter.formatRupiah(assets.sumOf { it.balance }),
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
+            )
+            AssetType.entries.forEach { type ->
+                val sum = assets.filter { it.type == type }.sumOf { it.balance.coerceAtLeast(0L) }
+                if (sum > 0L) {
+                    val share = sum.toFloat() / positive
+                    Text(
+                        "${type.label} ${Math.round(share * 100)}% · ${CurrencyFormatter.formatRupiah(sum)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssetDetailDialog(
+    asset: AssetEntity,
+    transactions: List<TransactionWithDetails>,
+    onDismiss: () -> Unit
+) {
+    val history = transactions.filter {
+        it.transaction.assetId == asset.id || it.transaction.toAssetId == asset.id
+    }
+    val monthStart = Calendar.getInstance().apply {
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val nextMonth = Calendar.getInstance().apply {
+        timeInMillis = monthStart
+        add(Calendar.MONTH, 1)
+    }.timeInMillis
+
+    // Selisih saldo yang disebabkan satu transaksi pada aset ini
+    fun effect(item: TransactionWithDetails): Long {
+        val tx = item.transaction
+        return when {
+            tx.type == TransactionType.TRANSFER && tx.toAssetId == asset.id -> tx.amount
+            tx.type == TransactionType.INCOME || tx.type == TransactionType.ADJUSTMENT -> tx.amount
+            else -> -tx.amount
+        }
+    }
+
+    val monthly = history
+        .filter { it.transaction.timestamp >= monthStart && it.transaction.timestamp < nextMonth }
+        .filter { it.transaction.type != TransactionType.ADJUSTMENT }
+        .map { effect(it) }
+    val dateFormat = SimpleDateFormat("d MMM yyyy", Locale("id", "ID"))
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(asset.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Saldo ${CurrencyFormatter.formatRupiah(asset.balance)}", fontWeight = FontWeight.Bold)
+                Text("Masuk bulan ini: ${CurrencyFormatter.formatRupiah(monthly.filter { it > 0 }.sum())}")
+                Text("Keluar bulan ini: ${CurrencyFormatter.formatRupiah(-monthly.filter { it < 0 }.sum())}")
+                if (history.isEmpty()) Text("Belum ada transaksi.")
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(history, key = { it.transaction.id }) { item ->
+                        val tx = item.transaction
+                        val value = effect(item)
+                        Row(Modifier.fillMaxWidth()) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tx.note.ifBlank { item.category?.name ?: tx.type.label })
+                                Text(dateFormat.format(Date(tx.timestamp)), style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text((if (value > 0) "+" else "") + CurrencyFormatter.formatRupiah(value))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } }
     )
 }
