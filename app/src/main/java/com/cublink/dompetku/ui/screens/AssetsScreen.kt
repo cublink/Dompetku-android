@@ -1,6 +1,18 @@
 package com.cublink.dompetku.ui.screens
 
 import android.net.Uri
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import com.cublink.dompetku.data.model.TransactionDraft
+import com.cublink.dompetku.data.model.TransactionSource
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Savings
@@ -81,15 +93,50 @@ fun AssetsScreen(
     onSaveAsset: (AssetEntity?, String, AssetType, Long, Uri?, Long) -> Unit,
     transactions: List<TransactionWithDetails>,
     onDeleteAsset: (AssetEntity) -> Unit,
-    onRestoreAsset: (AssetEntity) -> Unit
+    onRestoreAsset: (AssetEntity) -> Unit,
+    onTransfer: (TransactionDraft) -> Unit
 ) {
-    val (archivedAssets, activeAssets) = assets.partition { it.archived }
-    var detailAsset by remember { mutableStateOf<AssetEntity?>(null) }
-    var removingAsset by remember { mutableStateOf<AssetEntity?>(null) }
-    var editingAsset by remember { mutableStateOf<AssetEntity?>(null) }
-    var showAssetDialog by remember { mutableStateOf(false) }
+    // Pengaturan tampilan disimpan di HP ini saja
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("asset_view", Context.MODE_PRIVATE) }
+    var hidden by remember { mutableStateOf(prefs.getBoolean("hidden", false)) }
+    var order by remember { mutableStateOf(prefs.getString("order", "").orEmpty().split(",").mapNotNull { it.toLongOrNull() }) }
+    var targetVersion by remember { mutableStateOf(0) }
+    var transferFrom by remember { mutableStateOf<AssetEntity?>(null) }
+    val (archivedAssets, unsorted) = assets.partition { it.archived }
+    val activeAssets = unsorted.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+    fun money(v: Long) = if (hidden) "Rp ••••" else CurrencyFormatter.formatRupiah(v)
+    fun target(id: Long): Long = targetVersion.let { prefs.getLong("target_$id", 0L) }
+    // Tekan lama lalu geser untuk mengurutkan
+    val listState = rememberLazyListState()
+    val currentIds by rememberUpdatedState(activeAssets.map { it.id })
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragY by remember { mutableStateOf(0f) }
+    fun drag(id: Long, delta: Float) {
+        dragY += delta
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val me = visible.firstOrNull { it.key == id } ?: return
+        val center = (me.offset + me.size / 2 + dragY).toInt()
+        val other = visible.firstOrNull {
+            it.key != id && it.key is Long && center in it.offset..(it.offset + it.size)
+        } ?: return
+        val ids = currentIds.toMutableList()
+        val from = ids.indexOf(id)
+        val to = ids.indexOf(other.key as Long)
+        if (from < 0 || to < 0) return
+        ids.add(to, ids.removeAt(from))
+        order = ids
+        val newOffset = if (to > from) other.offset + other.size - me.size else other.offset
+        dragY -= (newOffset - me.offset)
+    }
+    fun drop() {
+        dragId = null
+        dragY = 0f
+        prefs.edit().putString("order", order.joinToString(",")).apply()
+    }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -125,14 +172,31 @@ fun AssetsScreen(
             }
         }
 
-        item { TotalCard(activeAssets) }
+        item {
+            TotalCard(activeAssets, hidden) {
+                hidden = !hidden
+                prefs.edit().putBoolean("hidden", hidden).apply()
+            }
+        }
 
         items(activeAssets, key = { it.id }) { asset ->
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth().clickable { detailAsset = asset }
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(if (dragId == asset.id) 1f else 0f)
+                    .graphicsLayer { translationY = if (dragId == asset.id) dragY else 0f }
+                    .pointerInput(asset.id) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { dragId = asset.id; dragY = 0f },
+                            onDragEnd = { drop() },
+                            onDragCancel = { drop() },
+                            onDrag = { change, amount -> change.consume(); drag(asset.id, amount.y) }
+                        )
+                    }
+                    .clickable { detailAsset = asset }
             ) {
                 Row(
                     modifier = Modifier
@@ -180,12 +244,21 @@ fun AssetsScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = CurrencyFormatter.formatRupiah(asset.balance),
+                            text = money(asset.balance),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         )
+                        val goal = target(asset.id)
+                        if (goal > 0L) {
+                            val done = (asset.balance.toFloat() / goal).coerceIn(0f, 1f)
+                            LinearProgressIndicator(progress = { done }, modifier = Modifier.fillMaxWidth())
+                            Text(
+                                "${(done * 100).toInt()}% dari target ${money(goal)}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                         if (asset.balance < 0L) {
                             Text(
                                 "⚠ Saldo minus",
@@ -235,7 +308,23 @@ fun AssetsScreen(
     }
 
     detailAsset?.let { asset ->
-        AssetDetailDialog(asset, transactions) { detailAsset = null }
+        AssetDetailDialog(
+            asset, transactions, hidden, target(asset.id),
+            onTarget = {
+                prefs.edit().putLong("target_${asset.id}", it).apply()
+                targetVersion++
+            },
+            onTransfer = if (activeAssets.size > 1 && !asset.archived) {
+                { transferFrom = asset; detailAsset = null }
+            } else null
+        ) { detailAsset = null }
+    }
+
+    transferFrom?.let { from ->
+        QuickTransferDialog(from, activeAssets.filter { it.id != from.id }, { transferFrom = null }) {
+            onTransfer(it)
+            transferFrom = null
+        }
     }
 
     removingAsset?.let { asset ->
@@ -416,14 +505,23 @@ private fun assetIcon(type: AssetType) = when (type) {
 }
 
 @Composable
-private fun TotalCard(assets: List<AssetEntity>) {
+private fun TotalCard(assets: List<AssetEntity>, hidden: Boolean, onToggle: () -> Unit) {
+    fun money(v: Long) = if (hidden) "Rp ••••" else CurrencyFormatter.formatRupiah(v)
     // Porsi dihitung dari saldo positif saja
     val positive = assets.sumOf { it.balance.coerceAtLeast(0L) }
     Card(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Total Aset", style = MaterialTheme.typography.labelMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Total Aset", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = onToggle) {
+                    Icon(
+                        if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (hidden) "Tampilkan saldo" else "Sembunyikan saldo"
+                    )
+                }
+            }
             Text(
-                CurrencyFormatter.formatRupiah(assets.sumOf { it.balance }),
+                money(assets.sumOf { it.balance }),
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold)
             )
             AssetType.entries.forEach { type ->
@@ -431,7 +529,7 @@ private fun TotalCard(assets: List<AssetEntity>) {
                 if (sum > 0L) {
                     val share = sum.toFloat() / positive
                     Text(
-                        "${type.label} ${Math.round(share * 100)}% · ${CurrencyFormatter.formatRupiah(sum)}",
+                        "${type.label} ${Math.round(share * 100)}% · ${money(sum)}",
                         style = MaterialTheme.typography.bodySmall
                     )
                     LinearProgressIndicator(progress = { share }, modifier = Modifier.fillMaxWidth())
@@ -445,8 +543,14 @@ private fun TotalCard(assets: List<AssetEntity>) {
 private fun AssetDetailDialog(
     asset: AssetEntity,
     transactions: List<TransactionWithDetails>,
+    hidden: Boolean,
+    target: Long,
+    onTarget: (Long) -> Unit,
+    onTransfer: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
+    fun money(v: Long) = if (hidden) "Rp ••••" else CurrencyFormatter.formatRupiah(v)
+    var targetText by remember { mutableStateOf(if (target > 0L) target.toString() else "") }
     val history = transactions.filter {
         it.transaction.assetId == asset.id || it.transaction.toAssetId == asset.id
     }
@@ -483,9 +587,19 @@ private fun AssetDetailDialog(
         title = { Text(asset.name) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Saldo ${CurrencyFormatter.formatRupiah(asset.balance)}", fontWeight = FontWeight.Bold)
-                Text("Masuk bulan ini: ${CurrencyFormatter.formatRupiah(monthly.filter { it > 0 }.sum())}")
-                Text("Keluar bulan ini: ${CurrencyFormatter.formatRupiah(-monthly.filter { it < 0 }.sum())}")
+                Text("Saldo ${money(asset.balance)}", fontWeight = FontWeight.Bold)
+                Text("Masuk bulan ini: ${money(monthly.filter { it > 0 }.sum())}")
+                Text("Keluar bulan ini: ${money(-monthly.filter { it < 0 }.sum())}")
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = {
+                        targetText = it.filter { c -> c.isDigit() }.take(15)
+                        onTarget(targetText.toLongOrNull() ?: 0L)
+                    },
+                    label = { Text("Target tabungan (kosong = tanpa)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
                 if (history.isEmpty()) Text("Belum ada transaksi.")
                 LazyColumn(
                     modifier = Modifier.weight(1f, fill = false),
@@ -499,12 +613,67 @@ private fun AssetDetailDialog(
                                 Text(tx.note.ifBlank { item.category?.name ?: tx.type.label })
                                 Text(dateFormat.format(Date(tx.timestamp)), style = MaterialTheme.typography.labelSmall)
                             }
-                            Text((if (value > 0) "+" else "") + CurrencyFormatter.formatRupiah(value))
+                            Text((if (value > 0 && !hidden) "+" else "") + money(value))
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } }
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
+        dismissButton = { if (onTransfer != null) TextButton(onClick = onTransfer) { Text("⇄ Transfer") } }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickTransferDialog(
+    from: AssetEntity,
+    others: List<AssetEntity>,
+    onDismiss: () -> Unit,
+    onSend: (TransactionDraft) -> Unit
+) {
+    var toId by remember { mutableLongStateOf(others.first().id) }
+    var amountText by remember { mutableStateOf("") }
+    val amount = amountText.toLongOrNull() ?: 0L
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Transfer dari ${from.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    others.forEach { a ->
+                        FilterChip(selected = toId == a.id, onClick = { toId = a.id }, label = { Text(a.name) })
+                    }
+                }
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it.filter { c -> c.isDigit() }.take(15) },
+                    label = { Text("Nominal (Rp)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = amount > 0L,
+                onClick = {
+                    onSend(
+                        TransactionDraft(
+                            type = TransactionType.TRANSFER,
+                            amount = amount,
+                            assetId = from.id,
+                            categoryId = null,
+                            note = "",
+                            timestamp = System.currentTimeMillis(),
+                            receiptUri = null,
+                            source = TransactionSource.MANUAL,
+                            toAssetId = toId
+                        )
+                    )
+                }
+            ) { Text("Transfer") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
     )
 }

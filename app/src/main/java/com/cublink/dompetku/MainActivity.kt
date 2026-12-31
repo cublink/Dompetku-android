@@ -351,7 +351,8 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         },
                         transactions = transactions,
                         onDeleteAsset = { vm.deleteAsset(it) },
-                        onRestoreAsset = { vm.restoreAsset(it) }
+                        onRestoreAsset = { vm.restoreAsset(it) },
+                        onTransfer = { vm.recordTransactions(listOf(it)) }
                     )
                     2 -> BudgetScreen(
                         monthlyBudget = settings.monthlyBudget,
