@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import com.cublink.dompetku.data.model.TransactionType
+import com.cublink.dompetku.util.DateHint
 import com.cublink.dompetku.util.FinancialHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,6 +17,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 data class ParsedTransactionResult(
@@ -27,7 +29,9 @@ data class ParsedTransactionResult(
     val usedAi: Boolean,
     val estimated: Boolean = false,
     val toAssetHint: String = "",
-    val remembered: Boolean = false
+    val remembered: Boolean = false,
+    /** Tanggal transaksi kalau disebut; null = pakai tanggal di formulir. */
+    val dateMs: Long? = null
 )
 
 class AiParserService(private val context: Context) {
@@ -74,9 +78,19 @@ class AiParserService(private val context: Context) {
                 appendLine("Ekstrak SEMUA transaksi keuangan Rupiah dari teks berikut (bisa lebih dari satu):")
                 appendLine("\"$input\"")
                 appendLine(itemRules(availableCategories, availableAssets))
+                val today = LocalDate.now()
+                appendLine("Hari ini ${today} (${today.dayOfWeek}).")
+                appendLine(
+                    "Tambahkan field \"date\":\"YYYY-MM-DD\" pada tiap item: tanggal kejadiannya kalau disebut " +
+                        "(kemarin, 3 hari lalu, hari Senin, tanggal 25), atau string kosong kalau tidak disebut."
+                )
             }
             val items = askForItems(apiKey, model, prompt, null, input)
-            Result.success(refinePrices(apiKey, model, items))
+            // Untuk satu transaksi, pembacaan lokal lebih pasti daripada hitungan AI
+            val dated = items.singleOrNull()?.let { only ->
+                DateHint.detect(input)?.let { listOf(only.copy(dateMs = DateHint.toMillis(it))) }
+            } ?: items
+            Result.success(refinePrices(apiKey, model, dated))
         } catch (e: Exception) {
             // Fallback ke parser lokal jika API gagal / kuota habis
             Result.success(parseOfflineList(input, availableCategories, availableAssets))
@@ -225,7 +239,8 @@ class AiParserService(private val context: Context) {
             note = json.optString("note", fallbackNote).ifBlank { fallbackNote },
             usedAi = true,
             estimated = json.optBoolean("estimated", false),
-            toAssetHint = json.optString("toAsset", "")
+            toAssetHint = json.optString("toAsset", ""),
+            dateMs = runCatching { DateHint.toMillis(LocalDate.parse(json.optString("date"))) }.getOrNull()
         )
     }
 
@@ -236,7 +251,13 @@ class AiParserService(private val context: Context) {
         availableAssets: List<String>
     ): List<ParsedTransactionResult> {
         val pieces = input.split(Regex("""\n|;|,\s+""")).map { it.trim() }.filter { it.isNotEmpty() }
-        val items = pieces.map { parseOffline(it, availableCategories, availableAssets) }
+        // Tanggal yang disebut berlaku juga untuk potongan berikutnya sampai ada tanggal lain
+        var lastDate: Long? = null
+        val items = pieces.map { piece ->
+            val item = parseOffline(piece, availableCategories, availableAssets)
+            lastDate = item.dateMs ?: lastDate
+            item.copy(dateMs = lastDate)
+        }
         // Kalau ada potongan tanpa nominal, anggap seluruh teks satu transaksi
         return if (items.size > 1 && items.all { it.amount > 0L }) items
         else listOf(parseOffline(input, availableCategories, availableAssets))
@@ -253,6 +274,7 @@ class AiParserService(private val context: Context) {
         val type = if (isIncome) TransactionType.INCOME else TransactionType.EXPENSE
 
         val amount = extractRupiahAmount(lower)
+        val dateMs = DateHint.detect(input)?.let { DateHint.toMillis(it) }
 
         AiMemory.detectTransfer(input, availableAssets)?.let { (from, to) ->
             return ParsedTransactionResult(
@@ -262,7 +284,8 @@ class AiParserService(private val context: Context) {
                 assetHint = from,
                 note = input.trim(),
                 usedAi = false,
-                toAssetHint = to
+                toAssetHint = to,
+                dateMs = dateMs
             )
         }
 
@@ -282,7 +305,8 @@ class AiParserService(private val context: Context) {
             categoryHint = matchedCategory,
             assetHint = matchedAsset,
             note = input.trim(),
-            usedAi = false
+            usedAi = false,
+            dateMs = dateMs
         )
     }
 

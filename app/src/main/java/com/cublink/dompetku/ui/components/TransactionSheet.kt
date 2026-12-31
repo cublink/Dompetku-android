@@ -121,6 +121,7 @@ import com.cublink.dompetku.ui.theme.MutedText
 import com.cublink.dompetku.ui.theme.ObsidianBg
 import com.cublink.dompetku.ui.theme.PureWhite
 import com.cublink.dompetku.util.CurrencyFormatter
+import com.cublink.dompetku.util.DateHint
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Calendar
@@ -232,10 +233,13 @@ fun TransactionSheet(
     }
 
     fun applyParsedResults(list: List<ParsedTransactionResult>, txSource: TransactionSource, photo: String?) {
+        fun timeFor(res: ParsedTransactionResult) =
+            res.dateMs?.let { DateHint.withDate(timestampMs, it) } ?: timestampMs
         if (txType == TransactionType.TRANSFER && list.size == 1) {
             list.firstOrNull()?.let { res ->
                 if (res.amount > 0L) amountStr = res.amount.toString()
                 if (res.note.isNotBlank()) note = res.note
+                timestampMs = timeFor(res)
                 source = txSource
                 receiptUri = photo?.let { Uri.parse(it) }
                 if (res.type == TransactionType.TRANSFER) {
@@ -252,6 +256,7 @@ fun TransactionSheet(
             txType = single.type
             if (single.amount > 0L) amountStr = single.amount.toString()
             if (single.note.isNotBlank()) note = single.note
+            timestampMs = timeFor(single)
             source = txSource
             estimated = single.estimated
             categoryIdFor(single.type, single.categoryHint)?.let { pickedCategoryId = it }
@@ -273,7 +278,7 @@ fun TransactionSheet(
                         categoryId = categoryIdFor(res.type, res.categoryHint),
                         toAssetId = route?.second,
                         note = res.note,
-                        timestamp = timestampMs,
+                        timestamp = timeFor(res),
                         receiptUri = photo,
                         source = txSource,
                         estimated = res.estimated
