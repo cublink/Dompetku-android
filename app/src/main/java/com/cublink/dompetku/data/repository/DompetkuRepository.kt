@@ -31,15 +31,36 @@ class DompetkuRepository(private val db: DompetkuDatabase) {
         transactionDao.getBetweenOnce(startMs, endMs)
 
     suspend fun saveAsset(asset: AssetEntity): Long {
-        return if (asset.id == 0L) assetDao.insert(asset) else {
-            assetDao.update(asset)
-            asset.id
+        if (asset.id == 0L) return assetDao.insert(asset)
+        // Perubahan saldo tidak ditimpa diam-diam, tapi dicatat sebagai Penyesuaian
+        db.withTransaction {
+            val current = assetDao.getById(asset.id) ?: return@withTransaction
+            assetDao.update(asset.copy(balance = current.balance))
+            val difference = asset.balance - current.balance
+            if (difference != 0L) {
+                val tx = TransactionEntity(
+                    type = TransactionType.ADJUSTMENT,
+                    amount = difference,
+                    assetId = asset.id,
+                    categoryId = null,
+                    note = "Sesuaikan saldo"
+                )
+                transactionDao.insert(tx)
+                applyBalance(tx, 1)
+            }
+        }
+        return asset.id
+    }
+
+    /** Aset yang sudah punya riwayat tidak pernah dihapus, hanya diarsipkan. */
+    suspend fun deleteAsset(asset: AssetEntity) {
+        db.withTransaction {
+            if (assetDao.countTransactions(asset.id) > 0) assetDao.setArchived(asset.id, true)
+            else assetDao.delete(asset)
         }
     }
 
-    suspend fun deleteAsset(asset: AssetEntity) {
-        assetDao.delete(asset)
-    }
+    suspend fun setAssetArchived(assetId: Long, archived: Boolean) = assetDao.setArchived(assetId, archived)
 
     suspend fun addCategory(category: CategoryEntity): Long = categoryDao.insert(category)
 
@@ -142,7 +163,10 @@ class DompetkuRepository(private val db: DompetkuDatabase) {
 
     /** direction 1 = terapkan ke saldo, -1 = batalkan. */
     private suspend fun applyBalance(tx: TransactionEntity, direction: Int) {
-        val delta = if (tx.type == TransactionType.INCOME) tx.amount else -tx.amount
+        val delta = when (tx.type) {
+            TransactionType.INCOME, TransactionType.ADJUSTMENT -> tx.amount
+            TransactionType.EXPENSE, TransactionType.TRANSFER -> -tx.amount
+        }
         assetDao.adjustBalance(tx.assetId, delta * direction)
         if (tx.type == TransactionType.TRANSFER) {
             tx.toAssetId?.let { assetDao.adjustBalance(it, tx.amount * direction) }

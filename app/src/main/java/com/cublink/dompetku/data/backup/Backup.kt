@@ -19,7 +19,7 @@ data class BackupData(
 /** Format file cadangan (JSON). Foto struk dan API key sengaja tidak ikut. */
 object BackupCodec {
     private const val APP = "dompetku"
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     fun encode(data: BackupData): String = JSONObject()
         .put("app", APP)
@@ -30,6 +30,7 @@ object BackupCodec {
                 .put("id", it.id).put("name", it.name).put("type", it.type.name)
                 .put("balance", it.balance).put("iconName", it.iconName)
                 .put("colorHex", it.colorHex).put("createdAt", it.createdAt)
+                .put("archived", it.archived)
         }))
         .put("categories", JSONArray(data.categories.map {
             JSONObject()
@@ -66,7 +67,8 @@ object BackupCodec {
                 balance = it.getLong("balance"),
                 iconName = it.getString("iconName"),
                 colorHex = it.getLong("colorHex"),
-                createdAt = it.getLong("createdAt")
+                createdAt = it.getLong("createdAt"),
+                archived = it.optBoolean("archived", false)
             )
         }
         val categories = list("categories") {

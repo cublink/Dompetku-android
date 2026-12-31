@@ -314,7 +314,11 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         onPickLogoPhoto = { vm.saveLogoPhoto(it) },
                         onSaveCategoryIcon = { c, emoji, color -> vm.saveCategoryIcon(c, emoji, color) },
                         onDeleteTransaction = { vm.deleteTransaction(it) },
-                        onEditTransaction = { editingTx = it },
+                        onEditTransaction = {
+                            if (it.type == TransactionType.ADJUSTMENT) {
+                                vm.emitMessage("Penyesuaian saldo tidak bisa diedit. Geser untuk menghapus.")
+                            } else editingTx = it
+                        },
                         selectedIds = selectedIds,
                         onToggleSelect = { id ->
                             fabExpanded = false
@@ -345,7 +349,9 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         onSaveAsset = { existing, name, type, balance, photoUri, colorHex ->
                             vm.saveAsset(existing, name, type, balance, photoUri, colorHex)
                         },
-                        onDeleteAsset = { vm.deleteAsset(it) }
+                        transactions = transactions,
+                        onDeleteAsset = { vm.deleteAsset(it) },
+                        onRestoreAsset = { vm.restoreAsset(it) }
                     )
                     2 -> BudgetScreen(
                         monthlyBudget = settings.monthlyBudget,
@@ -398,7 +404,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
     if (showBulkEdit && selecting) {
         BulkEditDialog(
             selected = selectedItems.map { it.transaction },
-            assets = assets,
+            assets = assets.filterNot { it.archived },
             categories = categories,
             onDismiss = { showBulkEdit = false },
             onSave = { categoryId, assetId, dateMs ->

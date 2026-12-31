@@ -44,6 +44,8 @@ class TransactionListService : RemoteViewsService() {
                             Row(tx.id, item.category?.name ?: "Lainnya", "Dari: $asset", "-$money", 0xFFFCA5A5.toInt())
                         TransactionType.TRANSFER ->
                             Row(tx.id, "Transfer", "$asset → ${assetNames[tx.toAssetId] ?: "-"}", money, 0xFFFFFFFF.toInt())
+                        TransactionType.ADJUSTMENT ->
+                            Row(tx.id, "Penyesuaian", asset, if (tx.amount > 0L) "+$money" else money, 0xFFFFFFFF.toInt())
                     }
                 }
             }

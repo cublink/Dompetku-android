@@ -123,6 +123,7 @@ object ReportExporter {
                 TransactionType.INCOME -> "+"
                 TransactionType.EXPENSE -> "-"
                 TransactionType.TRANSFER -> "Transfer "
+                TransactionType.ADJUSTMENT -> "Penyesuaian "
             }
             val dt = CurrencyFormatter.formatDateTime(tx.timestamp)
             val cat = item.category?.name ?: if (tx.type == TransactionType.TRANSFER) tx.note else "Lainnya"

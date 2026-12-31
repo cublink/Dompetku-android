@@ -37,6 +37,12 @@ interface AssetDao {
     @Delete
     suspend fun delete(asset: AssetEntity)
 
+    @Query("UPDATE assets SET archived = :archived WHERE id = :assetId")
+    suspend fun setArchived(assetId: Long, archived: Boolean)
+
+    @Query("SELECT COUNT(*) FROM transactions WHERE assetId = :assetId OR toAssetId = :assetId")
+    suspend fun countTransactions(assetId: Long): Int
+
     @Query("DELETE FROM assets")
     suspend fun deleteAll()
 

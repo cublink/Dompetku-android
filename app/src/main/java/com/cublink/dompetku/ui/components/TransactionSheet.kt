@@ -198,8 +198,10 @@ fun TransactionSheet(
     val filteredCategories = remember(categories, txType) {
         categories.filter { it.type == txType }.distinctBy { it.name.lowercase() }
     }
+    // Aset arsip hanya muncul kalau transaksi yang diedit memakainya
     val uniqueAssets = remember(assets) {
-        assets.distinctBy { it.id }
+        assets.filter { !it.archived || it.id == editing?.assetId || it.id == editing?.toAssetId }
+            .distinctBy { it.id }
     }
 
     var selectedAssetId by remember(uniqueAssets) {
@@ -809,7 +811,7 @@ fun TransactionSheet(
                                 (when (draft.type) {
                                     TransactionType.EXPENSE -> "Dari: ${assetName(draft.assetId)} · "
                                     TransactionType.INCOME -> "Ke: ${assetName(draft.assetId)} · "
-                                    TransactionType.TRANSFER -> ""
+                                    TransactionType.TRANSFER, TransactionType.ADJUSTMENT -> ""
                                 }) +
                                 CurrencyFormatter.formatRupiah(draft.amount) +
                                 (if (draft.estimated) " (perkiraan)" else "") +

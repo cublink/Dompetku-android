@@ -10,7 +10,9 @@ enum class AssetType(val label: String) {
 enum class TransactionType(val label: String) {
     INCOME("Pemasukan"),
     EXPENSE("Pengeluaran"),
-    TRANSFER("Transfer")
+    TRANSFER("Transfer"),
+    /** Koreksi saldo; amount boleh minus. Tidak dihitung sebagai pemasukan/pengeluaran. */
+    ADJUSTMENT("Penyesuaian")
 }
 
 enum class TransactionSource(val label: String) {

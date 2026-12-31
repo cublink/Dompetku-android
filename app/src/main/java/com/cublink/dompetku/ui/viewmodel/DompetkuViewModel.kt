@@ -180,8 +180,18 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteAsset(asset: AssetEntity) {
         viewModelScope.launch {
+            val hasHistory = transactions.value.any {
+                it.transaction.assetId == asset.id || it.transaction.toAssetId == asset.id
+            }
             repo.deleteAsset(asset)
-            emitMessage("Aset \"${asset.name}\" dihapus")
+            emitMessage("Aset \"${asset.name}\" ${if (hasHistory) "diarsipkan" else "dihapus"}")
+        }
+    }
+
+    fun restoreAsset(asset: AssetEntity) {
+        viewModelScope.launch {
+            repo.setAssetArchived(asset.id, false)
+            emitMessage("Aset \"${asset.name}\" dipulihkan")
         }
     }
 
@@ -257,7 +267,9 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
     fun bulkEdit(ids: Set<Long>, categoryId: Long?, assetId: Long?, dateMs: Long?) {
         viewModelScope.launch {
             var skipped = 0
-            val updated = transactions.value.map { it.transaction }.filter { it.id in ids }.mapNotNull { tx ->
+            val updated = transactions.value.map { it.transaction }
+                // Penyesuaian saldo tidak ikut diedit massal
+                .filter { it.id in ids && it.type != TransactionType.ADJUSTMENT }.mapNotNull { tx ->
                 val newAsset = assetId ?: tx.assetId
                 if (tx.type == TransactionType.TRANSFER && newAsset == tx.toAssetId) {
                     skipped++
@@ -307,7 +319,9 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
     /** Kategori & aset mengikuti catatan serupa yang pernah disimpan (termasuk hasil koreksimu). */
     private fun applyMemory(results: List<ParsedTransactionResult>): List<ParsedTransactionResult> {
         val history = transactions.value
-            .filterNot { it.transaction.note.startsWith("Biaya admin") }
+            .filterNot {
+                it.transaction.type == TransactionType.ADJUSTMENT || it.transaction.note.startsWith("Biaya admin")
+            }
             .map {
                 PastEntry(it.transaction.note, it.transaction.type, it.category?.name ?: "", it.asset?.name ?: "")
             }
@@ -326,7 +340,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         return try {
             val s = settings.value
             val catNames = categories.value.map { it.name }.distinct()
-            val assetNames = assets.value.map { it.name }
+            val assetNames = assets.value.filterNot { it.archived }.map { it.name }
             applyMemory(aiService.parseTextOrVoice(
                 input = input,
                 apiKey = s.geminiApiKey,
@@ -344,7 +358,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         return try {
             val s = settings.value
             val catNames = categories.value.filter { it.type == TransactionType.EXPENSE }.map { it.name }
-            val assetNames = assets.value.map { it.name }
+            val assetNames = assets.value.filterNot { it.archived }.map { it.name }
             aiService.parseReceiptImage(
                 imageUri = uri,
                 apiKey = s.geminiApiKey,
@@ -435,7 +449,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun exportReportPdf(context: Context, periodLabel: String, list: List<TransactionWithDetails>) {
-        val intent = ReportExporter.exportPdf(context, periodLabel, assets.value, list)
+        val intent = ReportExporter.exportPdf(context, periodLabel, assets.value.filterNot { it.archived }, list)
         context.startActivity(intent)
     }
 

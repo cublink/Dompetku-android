@@ -59,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.cublink.dompetku.data.local.entity.AssetEntity
+import com.cublink.dompetku.data.local.entity.TransactionWithDetails
 import com.cublink.dompetku.data.model.AssetType
 import com.cublink.dompetku.util.CurrencyFormatter
 
@@ -69,8 +70,12 @@ private val assetColors = listOf(0xFF10B981L, 0xFF3B82F6L, 0xFF8B5CF6L, 0xFFF59E
 fun AssetsScreen(
     assets: List<AssetEntity>,
     onSaveAsset: (AssetEntity?, String, AssetType, Long, Uri?, Long) -> Unit,
-    onDeleteAsset: (AssetEntity) -> Unit
+    transactions: List<TransactionWithDetails>,
+    onDeleteAsset: (AssetEntity) -> Unit,
+    onRestoreAsset: (AssetEntity) -> Unit
 ) {
+    val (archivedAssets, activeAssets) = assets.partition { it.archived }
+    var removingAsset by remember { mutableStateOf<AssetEntity?>(null) }
     var editingAsset by remember { mutableStateOf<AssetEntity?>(null) }
     var showAssetDialog by remember { mutableStateOf(false) }
 
@@ -110,7 +115,7 @@ fun AssetsScreen(
             }
         }
 
-        items(assets, key = { it.id }) { asset ->
+        items(activeAssets, key = { it.id }) { asset ->
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -177,8 +182,8 @@ fun AssetsScreen(
                     }) {
                         Icon(Icons.Rounded.Edit, contentDescription = "Edit Aset")
                     }
-                    if (assets.size > 1) {
-                        IconButton(onClick = { onDeleteAsset(asset) }) {
+                    if (activeAssets.size > 1) {
+                        IconButton(onClick = { removingAsset = asset }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Hapus Aset")
                         }
                     }
@@ -186,6 +191,57 @@ fun AssetsScreen(
             }
         }
 
+        if (archivedAssets.isNotEmpty()) {
+            item {
+                Text(
+                    "Diarsipkan",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            items(archivedAssets, key = { it.id }) { asset ->
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(asset.name)
+                        Text(
+                            CurrencyFormatter.formatRupiah(asset.balance),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = { onRestoreAsset(asset) }) { Text("Pulihkan") }
+                }
+            }
+        }
+    }
+
+    removingAsset?.let { asset ->
+        val count = transactions.count {
+            it.transaction.assetId == asset.id || it.transaction.toAssetId == asset.id
+        }
+        AlertDialog(
+            onDismissRequest = { removingAsset = null },
+            title = { Text(if (count > 0) "Arsipkan ${asset.name}?" else "Hapus ${asset.name}?") },
+            text = {
+                Text(
+                    if (count > 0) {
+                        "Aset ini punya $count transaksi. Riwayatnya tetap disimpan, asetnya disembunyikan " +
+                            "dan saldo ${CurrencyFormatter.formatRupiah(asset.balance)} tidak dihitung di total. " +
+                            "Bisa dipulihkan kapan saja."
+                    } else {
+                        "Aset ini belum punya transaksi dan akan dihapus permanen. " +
+                            "Saldo ${CurrencyFormatter.formatRupiah(asset.balance)} ikut hilang."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteAsset(asset)
+                    removingAsset = null
+                }) { Text(if (count > 0) "Arsipkan" else "Hapus") }
+            },
+            dismissButton = { TextButton(onClick = { removingAsset = null }) { Text("Batal") } }
+        )
     }
 
     if (showAssetDialog) {
@@ -208,7 +264,9 @@ private fun AssetEditDialog(
     onSave: (String, AssetType, Long, Uri?, Long) -> Unit
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
-    var balanceStr by remember { mutableStateOf(existing?.balance?.toString() ?: "0") }
+    var balanceStr by remember { mutableStateOf(kotlin.math.abs(existing?.balance ?: 0L).toString()) }
+    var negative by remember { mutableStateOf((existing?.balance ?: 0L) < 0L) }
+    val newBalance = (balanceStr.toLongOrNull() ?: 0L) * if (negative) -1 else 1
     var selectedType by remember { mutableStateOf(existing?.type ?: AssetType.CASH) }
     var selectedColor by remember { mutableLongStateOf(existing?.colorHex ?: assetColors.first()) }
     var pickedPhotoUri by remember { mutableStateOf<Uri?>(null) }
@@ -269,6 +327,20 @@ private fun AssetEditDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                FilterChip(
+                    selected = negative,
+                    onClick = { negative = !negative },
+                    label = { Text("Saldo minus") }
+                )
+                if (existing != null && newBalance != existing.balance) {
+                    val difference = newBalance - existing.balance
+                    Text(
+                        "Selisih ${if (difference > 0) "+" else ""}${CurrencyFormatter.formatRupiah(difference)} " +
+                            "akan dicatat sebagai Penyesuaian.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
                 Text("Tipe Aset", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AssetType.entries.forEach { t ->
@@ -301,8 +373,7 @@ private fun AssetEditDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val bal = balanceStr.toLongOrNull() ?: 0L
-                    if (name.isNotBlank()) onSave(name, selectedType, bal, pickedPhotoUri, selectedColor)
+                    if (name.isNotBlank()) onSave(name, selectedType, newBalance, pickedPhotoUri, selectedColor)
                 }
             ) {
                 Text("Simpan")

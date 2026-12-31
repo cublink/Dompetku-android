@@ -33,7 +33,7 @@ class DompetkuConverters {
 
 @Database(
     entities = [AssetEntity::class, CategoryEntity::class, TransactionEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(DompetkuConverters::class)
@@ -59,6 +59,12 @@ abstract class DompetkuDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE assets ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): DompetkuDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -66,7 +72,7 @@ abstract class DompetkuDatabase : RoomDatabase() {
                     DompetkuDatabase::class.java,
                     "dompetku.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }
@@ -77,9 +83,6 @@ abstract class DompetkuDatabase : RoomDatabase() {
         seedMutex.lock()
         try {
             // Bersihkan duplikat jika pernah terjadi dari versi sebelumnya
-            openHelper.writableDatabase.execSQL(
-                "DELETE FROM assets WHERE id NOT IN (SELECT MIN(id) FROM assets GROUP BY name, type)"
-            )
             openHelper.writableDatabase.execSQL(
                 "DELETE FROM categories WHERE id NOT IN (SELECT MIN(id) FROM categories GROUP BY name, type)"
             )

@@ -34,7 +34,8 @@ class QuickInputWidget : AppWidgetProvider() {
         }
 
         private suspend fun update(context: Context, manager: AppWidgetManager, ids: IntArray) {
-            val total = (context.applicationContext as DompetkuApp).repository.getAssetsOnce().sumOf { it.balance }
+            val total = (context.applicationContext as DompetkuApp).repository.getAssetsOnce()
+                .filterNot { it.archived }.sumOf { it.balance }
             val views = RemoteViews(context.packageName, R.layout.widget_quick).apply {
                 setTextViewText(R.id.widget_balance, "Saldo: ${CurrencyFormatter.formatRupiah(total)}")
                 setOnClickPendingIntent(R.id.widget_root, WidgetActions.pending(context, WidgetActions.OPEN))

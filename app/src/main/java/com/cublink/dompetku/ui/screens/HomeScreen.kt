@@ -182,7 +182,7 @@ fun HomeScreen(
         )
     }
 
-    val totalWealth = assets.sumOf { it.balance }
+    val totalWealth = assets.filterNot { it.archived }.sumOf { it.balance }
     val animatedTotal by animateIntAsState(
         targetValue = totalWealth.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
@@ -795,6 +795,7 @@ fun TransactionRowCard(
         TransactionType.INCOME -> "+"
         TransactionType.EXPENSE -> "-"
         TransactionType.TRANSFER -> "⇄ "
+        TransactionType.ADJUSTMENT -> if (tx.amount > 0L) "+" else ""
     }
     Row(
         modifier = Modifier
@@ -831,6 +832,7 @@ fun TransactionRowCard(
                 TransactionType.EXPENSE -> listOf(tx.note, time, "Dari: $assetName")
                 TransactionType.INCOME -> listOf(tx.note, time, "Ke: $assetName")
                 TransactionType.TRANSFER -> listOf(tx.note.ifBlank { assetName }, time)
+                TransactionType.ADJUSTMENT -> listOf(time, assetName)
             }.filter { it.isNotBlank() }.joinToString(" · ")
             Text(
                 text = subtitle,

@@ -19,7 +19,9 @@ data class AssetEntity(
     val photoUri: String? = null,
     val iconName: String = "Wallet",
     val colorHex: Long = 0xFF10B981,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Diarsipkan: disembunyikan dari pilihan & total, riwayatnya tetap ada. */
+    val archived: Boolean = false
 )
 
 @Entity(tableName = "categories")
