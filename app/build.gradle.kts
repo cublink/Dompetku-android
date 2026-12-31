@@ -80,3 +80,12 @@ dependencies {
 
     debugImplementation(libs.androidx.ui.tooling)
 }
+
+// SEMENTARA: tampilkan error Kotlin sebagai anotasi GitHub Actions
+tasks.configureEach {
+    if (name.startsWith("compile") && name.endsWith("Kotlin")) {
+        logging.addStandardErrorListener { msg ->
+            if (msg.startsWith("e:")) println("::error::" + msg.toString().trim())
+        }
+    }
+}
