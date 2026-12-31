@@ -132,7 +132,7 @@ enum class InputModeTab(val label: String) {
     AI_RECEIPT("Scan Struk / Produk")
 }
 
-private fun categoryIconFor(name: String): ImageVector {
+internal fun categoryIconFor(name: String): ImageVector {
     val n = name.lowercase()
     return when {
         n.contains("belanja") -> Icons.Outlined.ShoppingBag

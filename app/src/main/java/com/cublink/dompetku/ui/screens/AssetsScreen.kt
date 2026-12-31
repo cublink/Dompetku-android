@@ -25,10 +25,7 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.TrendingDown
 import androidx.compose.material.icons.rounded.TrendingUp
 import com.cublink.dompetku.data.model.TransactionType
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -508,7 +505,7 @@ private fun AssetEditDialog(
     )
 }
 
-private fun assetIcon(type: AssetType) = when (type) {
+internal fun assetIcon(type: AssetType) = when (type) {
     AssetType.CASH -> Icons.Rounded.Payments
     AssetType.SAVINGS -> Icons.Rounded.Savings
     AssetType.INVESTMENT -> Icons.Rounded.TrendingUp
@@ -639,91 +636,6 @@ private fun percentText(value: Double): String {
     val rounded = Math.round(value * 10) / 10.0
     return if (rounded == Math.floor(rounded)) rounded.toLong().toString()
     else rounded.toString().replace('.', ',')
-}
-
-@Composable
-private fun AssetDetailDialog(
-    asset: AssetEntity,
-    transactions: List<TransactionWithDetails>,
-    hidden: Boolean,
-    target: Long,
-    onTarget: (Long) -> Unit,
-    onTransfer: (() -> Unit)?,
-    onDismiss: () -> Unit
-) {
-    fun money(v: Long) = if (hidden) "Rp ••••" else CurrencyFormatter.formatRupiah(v)
-    var targetText by remember { mutableStateOf(if (target > 0L) target.toString() else "") }
-    val history = transactions.filter {
-        it.transaction.assetId == asset.id || it.transaction.toAssetId == asset.id
-    }
-    val monthStart = Calendar.getInstance().apply {
-        set(Calendar.DAY_OF_MONTH, 1)
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
-    val nextMonth = Calendar.getInstance().apply {
-        timeInMillis = monthStart
-        add(Calendar.MONTH, 1)
-    }.timeInMillis
-
-    // Selisih saldo yang disebabkan satu transaksi pada aset ini
-    fun effect(item: TransactionWithDetails): Long {
-        val tx = item.transaction
-        return when {
-            tx.type == TransactionType.TRANSFER && tx.toAssetId == asset.id -> tx.amount
-            tx.type == TransactionType.INCOME || tx.type == TransactionType.ADJUSTMENT -> tx.amount
-            else -> -tx.amount
-        }
-    }
-
-    val monthly = history
-        .filter { it.transaction.timestamp >= monthStart && it.transaction.timestamp < nextMonth }
-        .filter { it.transaction.type != TransactionType.ADJUSTMENT }
-        .map { effect(it) }
-    val dateFormat = SimpleDateFormat("d MMM yyyy", Locale("id", "ID"))
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(asset.name) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Saldo ${money(asset.balance)}", fontWeight = FontWeight.Bold)
-                Text("Masuk bulan ini: ${money(monthly.filter { it > 0 }.sum())}")
-                Text("Keluar bulan ini: ${money(-monthly.filter { it < 0 }.sum())}")
-                OutlinedTextField(
-                    value = targetText,
-                    onValueChange = {
-                        targetText = it.filter { c -> c.isDigit() }.take(15)
-                        onTarget(targetText.toLongOrNull() ?: 0L)
-                    },
-                    label = { Text("Target tabungan (kosong = tanpa)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-                if (history.isEmpty()) Text("Belum ada transaksi.")
-                LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(history, key = { it.transaction.id }) { item ->
-                        val tx = item.transaction
-                        val value = effect(item)
-                        Row(Modifier.fillMaxWidth()) {
-                            Column(Modifier.weight(1f)) {
-                                Text(tx.note.ifBlank { item.category?.name ?: tx.type.label })
-                                Text(dateFormat.format(Date(tx.timestamp)), style = MaterialTheme.typography.labelSmall)
-                            }
-                            Text((if (value > 0 && !hidden) "+" else "") + money(value))
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
-        dismissButton = { if (onTransfer != null) TextButton(onClick = onTransfer) { Text("⇄ Transfer") } }
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
