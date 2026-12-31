@@ -210,7 +210,7 @@ fun TransactionSheet(
     }
 
     fun applyParsedResults(list: List<ParsedTransactionResult>, txSource: TransactionSource, photo: String?) {
-        if (txType == TransactionType.TRANSFER) {
+        if (txType == TransactionType.TRANSFER && list.size == 1) {
             list.firstOrNull()?.let { res ->
                 if (res.amount > 0L) amountStr = res.amount.toString()
                 if (res.note.isNotBlank()) note = res.note
@@ -747,23 +747,21 @@ fun TransactionSheet(
                     }
                 }
 
-                if (txType != TransactionType.TRANSFER) {
-                    OutlinedButton(
-                        onClick = {
-                            val draft = currentDraft()
-                            if (draft == null) {
-                                onMessage("Isi nominal & aset dulu")
-                            } else {
-                                drafts.add(draft)
-                                clearForm()
-                            }
-                        },
-                        border = BorderStroke(1.dp, CardBorder),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("+ Tambah ke daftar (input banyak)", color = PureWhite)
-                    }
+                OutlinedButton(
+                    onClick = {
+                        val draft = currentDraft()
+                        if (draft == null) {
+                            onMessage("Isi nominal & aset dulu")
+                        } else {
+                            drafts.add(draft)
+                            clearForm()
+                        }
+                    },
+                    border = BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("+ Tambah ke daftar (input banyak)", color = PureWhite)
                 }
             }
 
@@ -792,14 +790,22 @@ fun TransactionSheet(
                                 estimated = draft.estimated
                             }
                     ) {
+                        val assetName = { id: Long? -> uniqueAssets.firstOrNull { it.id == id }?.name ?: "?" }
+                        val title = if (draft.type == TransactionType.TRANSFER) {
+                            "${assetName(draft.assetId)} → ${assetName(draft.toAssetId)}" +
+                                if (draft.note.isBlank()) "" else " · ${draft.note}"
+                        } else {
+                            draft.note.ifBlank { categories.firstOrNull { it.id == draft.categoryId }?.name ?: draft.type.label }
+                        }
                         Text(
-                            draft.note.ifBlank { categories.firstOrNull { it.id == draft.categoryId }?.name ?: draft.type.label },
+                            title,
                             fontSize = 13.sp,
                             color = PureWhite
                         )
                         Text(
                             "${draft.type.label} · ${CurrencyFormatter.formatRupiah(draft.amount)}" +
-                                if (draft.estimated) " (perkiraan)" else "",
+                                (if (draft.estimated) " (perkiraan)" else "") +
+                                (if (draft.adminFee > 0L) " · admin ${CurrencyFormatter.formatRupiah(draft.adminFee)}" else ""),
                             fontSize = 12.sp,
                             color = MutedText
                         )
