@@ -107,6 +107,11 @@ fun AssetsScreen(
     val activeAssets = unsorted.sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
     fun money(v: Long) = if (hidden) "Rp ••••" else CurrencyFormatter.formatRupiah(v)
     fun target(id: Long): Long = targetVersion.let { prefs.getLong("target_$id", 0L) }
+    var detailAsset by remember { mutableStateOf<AssetEntity?>(null) }
+    var removingAsset by remember { mutableStateOf<AssetEntity?>(null) }
+    var editingAsset by remember { mutableStateOf<AssetEntity?>(null) }
+    var showAssetDialog by remember { mutableStateOf(false) }
+
     // Tekan lama lalu geser untuk mengurutkan
     val listState = rememberLazyListState()
     val currentIds by rememberUpdatedState(activeAssets.map { it.id })
