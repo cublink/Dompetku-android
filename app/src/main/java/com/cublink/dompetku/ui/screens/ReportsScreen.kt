@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cublink.dompetku.data.local.entity.TransactionWithDetails
 import com.cublink.dompetku.data.model.TransactionType
+import com.cublink.dompetku.ui.components.HealthScoreCard
 import com.cublink.dompetku.ui.theme.ExpenseRed
 import com.cublink.dompetku.ui.theme.IncomeGreen
 import com.cublink.dompetku.util.CurrencyFormatter
@@ -74,6 +75,8 @@ private val chartPalette = listOf(
 @Composable
 fun ReportsScreen(
     transactions: List<TransactionWithDetails>,
+    hasDebtCategory: Boolean,
+    onAddDebtCategory: () -> Unit,
     onExportPdf: (String, List<TransactionWithDetails>) -> Unit,
     onExportCsv: (String, List<TransactionWithDetails>) -> Unit
 ) {
@@ -141,6 +144,10 @@ fun ReportsScreen(
                     )
                 }
             }
+        }
+
+        item {
+            HealthScoreCard(transactions, hasDebtCategory, onAddDebtCategory)
         }
 
         item {

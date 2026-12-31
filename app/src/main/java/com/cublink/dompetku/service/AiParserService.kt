@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import com.cublink.dompetku.data.model.TransactionType
+import com.cublink.dompetku.util.FinancialHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -316,6 +317,7 @@ class AiParserService(private val context: Context) {
             }
         }
         return when {
+            FinancialHealth.isDebtPayment("", lower) -> FinancialHealth.DEBT_CATEGORY
             listOf("makan", "minum", "kopi", "nasi", "bakso", "mie", "cafe", "resto", "sarapan", "siang", "malam").any { lower.contains(it) } -> "Makan & Minum"
             listOf("bensin", "gojek", "grab", "ojek", "parkir", "tol", "kereta", "bus", "transport").any { lower.contains(it) } -> "Transportasi"
             listOf("belanja", "indomaret", "alfamart", "shopee", "tokopedia", "baju", "sepatu").any { lower.contains(it) } -> "Belanja"
