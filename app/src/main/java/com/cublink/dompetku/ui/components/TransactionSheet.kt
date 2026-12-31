@@ -1,5 +1,13 @@
 package com.cublink.dompetku.ui.components
 
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.geometry.Offset
 import android.Manifest
 import android.app.Activity
 import android.app.DatePickerDialog
@@ -365,23 +373,43 @@ fun TransactionSheet(
         selectedLeadingIconColor = ObsidianBg
     )
 
+    // Sisa geseran ke bawah ditahan di sini supaya pop up tidak tertutup karena swipe
+    val blockSwipeDismiss = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                Offset(0f, available.y.coerceAtLeast(0f))
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                Velocity(0f, available.y.coerceAtLeast(0f))
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = ObsidianBg,
-        contentColor = PureWhite
+        contentColor = PureWhite,
+        dragHandle = null,
+        modifier = Modifier.statusBarsPadding()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .nestedScroll(blockSwipeDismiss)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                if (editing == null) "Catat Transaksi" else "Edit Transaksi",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = PureWhite)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (editing == null) "Catat Transaksi" else "Edit Transaksi",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = PureWhite),
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Tutup", tint = PureWhite)
+                }
+            }
 
             // Toggle Pemasukan / Transfer / Pengeluaran
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -803,7 +831,13 @@ fun TransactionSheet(
                             color = PureWhite
                         )
                         Text(
-                            "${draft.type.label} · ${CurrencyFormatter.formatRupiah(draft.amount)}" +
+                            "${draft.type.label} · " +
+                                (when (draft.type) {
+                                    TransactionType.EXPENSE -> "Dari: ${assetName(draft.assetId)} · "
+                                    TransactionType.INCOME -> "Ke: ${assetName(draft.assetId)} · "
+                                    TransactionType.TRANSFER -> ""
+                                }) +
+                                CurrencyFormatter.formatRupiah(draft.amount) +
                                 (if (draft.estimated) " (perkiraan)" else "") +
                                 (if (draft.adminFee > 0L) " · admin ${CurrencyFormatter.formatRupiah(draft.adminFee)}" else ""),
                             fontSize = 12.sp,

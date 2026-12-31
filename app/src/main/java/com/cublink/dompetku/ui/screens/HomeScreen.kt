@@ -824,11 +824,19 @@ fun TransactionRowCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            // Pengeluaran: sumber dana. Pemasukan: aset tujuan. Transfer: rute sudah ada di catatan.
+            val assetName = item.asset?.name ?: "-"
+            val time = CurrencyFormatter.formatTimeOnly(tx.timestamp)
+            val subtitle = when (tx.type) {
+                TransactionType.EXPENSE -> listOf(tx.note, time, "Dari: $assetName")
+                TransactionType.INCOME -> listOf(tx.note, time, "Ke: $assetName")
+                TransactionType.TRANSFER -> listOf(tx.note.ifBlank { assetName }, time)
+            }.filter { it.isNotBlank() }.joinToString(" · ")
             Text(
-                text = "${tx.note.ifBlank { item.asset?.name ?: "-" }} · ${CurrencyFormatter.formatTimeOnly(tx.timestamp)}",
+                text = subtitle,
                 fontSize = 11.sp,
                 color = MutedText,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
