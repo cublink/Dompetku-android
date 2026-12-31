@@ -26,9 +26,9 @@ android {
 
     buildTypes {
         debug {
-            // Build uji coba dipasang berdampingan dengan versi lama, data lama aman
+            // Akhiran ID dipertahankan supaya update tetap menimpa aplikasi yang sudah terpasang beserta datanya
             applicationIdSuffix = ".baru"
-            manifestPlaceholders["appLabel"] = "Dompetku Baru"
+            manifestPlaceholders["appLabel"] = "Dompetku"
         }
         release {
             isMinifyEnabled = true
