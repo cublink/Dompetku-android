@@ -2,4 +2,8 @@
     <string name="app_name">Dompetku</string>
     <!-- Isi dengan Web Client ID dari Google Cloud Console untuk mengaktifkan Google Sign-In penuh -->
     <string name="google_web_client_id" translatable="false">YOUR_GOOGLE_WEB_CLIENT_ID.apps.googleusercontent.com</string>
+    <string name="widget_quick_name">Input Cepat</string>
+    <string name="widget_quick_desc">Saldo dan tombol catat lewat suara, foto, atau manual</string>
+    <string name="widget_list_name">Catatan Transaksi</string>
+    <string name="widget_list_desc">Daftar transaksi hari ini</string>
 </resources>

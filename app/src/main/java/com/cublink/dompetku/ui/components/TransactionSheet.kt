@@ -88,6 +88,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -170,7 +171,9 @@ fun TransactionSheet(
     onParseReceipt: suspend (Uri) -> Result<List<ParsedTransactionResult>>,
     onSave: (List<TransactionDraft>) -> Unit,
     onMessage: (String) -> Unit,
-    editing: TransactionEntity? = null
+    editing: TransactionEntity? = null,
+    autoStart: Boolean = false,
+    onAutoStarted: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -343,6 +346,19 @@ fun TransactionSheet(
         }
     }
 
+    fun launchVoice() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Sebutkan transaksi (mis. makan siang 30 ribu cash)")
+        }
+        try {
+            voiceLauncher.launch(intent)
+        } catch (_: Exception) {
+            onMessage("Fitur Speech-to-Text tidak tersedia di perangkat ini.")
+        }
+    }
+
     val galleryPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(10)
     ) { uris ->
@@ -373,6 +389,21 @@ fun TransactionSheet(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) launchCameraSafely() else onMessage("Izin kamera diperlukan untuk scan struk")
+    }
+
+    // Dibuka dari widget: langsung nyalakan mikrofon atau kamera
+    LaunchedEffect(autoStart) {
+        if (!autoStart) return@LaunchedEffect
+        onAutoStarted()
+        when (initialMode) {
+            InputModeTab.AI_TEXT_VOICE -> launchVoice()
+            InputModeTab.AI_RECEIPT -> {
+                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (granted) launchCameraSafely() else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+            InputModeTab.MANUAL -> {}
+        }
     }
 
     // Sisa geseran ke bawah ditahan di sini supaya pop up tidak tertutup karena swipe
@@ -590,18 +621,7 @@ fun TransactionSheet(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
-                                onClick = {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Sebutkan transaksi (mis. makan siang 30 ribu cash)")
-                                    }
-                                    try {
-                                        voiceLauncher.launch(intent)
-                                    } catch (_: Exception) {
-                                        onMessage("Fitur Speech-to-Text tidak tersedia di perangkat ini.")
-                                    }
-                                },
+                                onClick = { launchVoice() },
                                 border = BorderStroke(1.dp, CardBorder),
                                 modifier = Modifier.weight(1f)
                             ) {

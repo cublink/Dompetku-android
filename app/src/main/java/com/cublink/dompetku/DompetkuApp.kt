@@ -10,6 +10,9 @@ import com.cublink.dompetku.service.AiParserService
 import com.cublink.dompetku.worker.ReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import com.cublink.dompetku.widget.QuickInputWidget
+import com.cublink.dompetku.widget.TransactionListWidget
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class DompetkuApp : Application() {
@@ -23,6 +26,17 @@ class DompetkuApp : Application() {
         ReminderScheduler.createNotificationChannel(this)
         CoroutineScope(Dispatchers.IO).launch {
             repository.ensureSeeded()
+        }
+        // Widget ikut diperbarui setiap data berubah
+        CoroutineScope(Dispatchers.IO).launch {
+            combine(
+                repository.observeAssets(),
+                repository.observeCategories(),
+                repository.observeTransactions()
+            ) { _, _, _ -> }.collect {
+                QuickInputWidget.refresh(this@DompetkuApp)
+                TransactionListWidget.refresh(this@DompetkuApp)
+            }
         }
     }
 

@@ -3,6 +3,8 @@ package com.cublink.dompetku
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import com.cublink.dompetku.widget.WidgetActions
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import androidx.activity.SystemBarStyle
 import androidx.activity.ComponentActivity
@@ -97,9 +99,20 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { /* handled gracefully */ }
 
+    /** Aksi dari widget yang belum dijalankan. */
+    private var widgetAction by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        widgetAction = intent.action
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Jangan ulangi aksi widget saat layar dibuat ulang atau dibuka dari daftar aplikasi terakhir
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !fromHistory) widgetAction = intent.action
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -117,14 +130,18 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
             }
             DompetkuTheme {
-                DompetkuRoot(vm)
+                DompetkuRoot(vm, widgetAction) { widgetAction = null }
             }
         }
     }
 }
 
 @Composable
-fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
+fun DompetkuRoot(
+    vm: DompetkuViewModel = viewModel(),
+    widgetAction: String? = null,
+    onWidgetActionHandled: () -> Unit = {}
+) {
     val context = LocalContext.current
     val settings by vm.settings.collectAsStateWithLifecycle()
     val assets by vm.assets.collectAsStateWithLifecycle()
@@ -170,6 +187,24 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
     var showTxSheet by remember { mutableStateOf(false) }
     var sheetType by remember { mutableStateOf(TransactionType.EXPENSE) }
     var sheetMode by remember { mutableStateOf(InputModeTab.MANUAL) }
+    var sheetAutoStart by remember { mutableStateOf(false) }
+
+    // Tombol widget: buka formulir sesuai pilihan. Formulir yang sedang diisi tidak ditimpa.
+    LaunchedEffect(widgetAction) {
+        val mode = when (widgetAction) {
+            WidgetActions.VOICE -> InputModeTab.AI_TEXT_VOICE
+            WidgetActions.PHOTO -> InputModeTab.AI_RECEIPT
+            WidgetActions.MANUAL -> InputModeTab.MANUAL
+            else -> null
+        }
+        if (mode != null && !showTxSheet && editingTx == null) {
+            sheetType = TransactionType.EXPENSE
+            sheetMode = mode
+            sheetAutoStart = mode != InputModeTab.MANUAL
+            showTxSheet = true
+        }
+        if (widgetAction != null) onWidgetActionHandled()
+    }
 
     val fabRotation by animateFloatAsState(
         targetValue = if (fabExpanded) 45f else 0f,
@@ -447,7 +482,9 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
             assets = assets,
             categories = categories,
             isBusy = isBusy,
-            onDismiss = { showTxSheet = false },
+            autoStart = sheetAutoStart,
+            onAutoStarted = { sheetAutoStart = false },
+            onDismiss = { showTxSheet = false; sheetAutoStart = false },
             onParseTextOrVoice = { input, type -> vm.parseTextOrVoice(input, type) },
             onParseReceipt = { uri -> vm.parseReceiptImage(uri) },
             onSave = { drafts ->
