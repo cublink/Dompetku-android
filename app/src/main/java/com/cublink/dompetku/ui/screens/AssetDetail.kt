@@ -1,5 +1,7 @@
 package com.cublink.dompetku.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -17,27 +19,17 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.LocalDrink
-import androidx.compose.material.icons.outlined.LocalGasStation
 import androidx.compose.material.icons.outlined.NorthEast
-import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.SmokingRooms
 import androidx.compose.material.icons.outlined.SouthEast
-import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.TrendingDown
 import androidx.compose.material.icons.outlined.TrendingUp
-import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
@@ -64,20 +56,15 @@ import coil.compose.AsyncImage
 import com.cublink.dompetku.data.local.entity.AssetEntity
 import com.cublink.dompetku.data.local.entity.TransactionWithDetails
 import com.cublink.dompetku.data.model.TransactionType
-import com.cublink.dompetku.ui.components.categoryIconFor
-import com.cublink.dompetku.ui.components.isEmoji
 import com.cublink.dompetku.ui.theme.CardBorder
 import com.cublink.dompetku.ui.theme.CharcoalSurface
 import com.cublink.dompetku.ui.theme.MutedText
 import com.cublink.dompetku.ui.theme.ObsidianBg
 import com.cublink.dompetku.ui.theme.PureWhite
 import com.cublink.dompetku.util.CurrencyFormatter
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
-/** Detail satu aset dalam layar penuh: ringkasan, target tabungan, dan riwayat. */
+/** Detail satu aset dalam layar penuh: ringkasan dan target tabungan. */
 @Composable
 internal fun AssetDetailDialog(
     asset: AssetEntity,
@@ -120,7 +107,6 @@ internal fun AssetDetailDialog(
         .map { effect(it) }
     val incoming = monthly.filter { it > 0 }.sum()
     val outgoing = -monthly.filter { it < 0 }.sum()
-    val dateFormat = SimpleDateFormat("d MMM yyyy", Locale("id", "ID"))
     val cardShape = RoundedCornerShape(24.dp)
 
     BackHandler(onBack = onDismiss)
@@ -161,15 +147,15 @@ internal fun AssetDetailDialog(
                     )
                 }
 
-                LazyColumn(
+                Box(Modifier.weight(1f)) {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp)
                         .border(1.dp, CardBorder, cardShape)
                         .clip(cardShape)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    item {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Column {
                                 Text("Saldo", fontSize = 13.sp, color = MutedText)
@@ -227,52 +213,7 @@ internal fun AssetDetailDialog(
                                 }
                             )
                         }
-                        HorizontalDivider(color = CardBorder)
-                        Spacer(Modifier.height(6.dp))
-                        if (history.isEmpty()) {
-                            Text("Belum ada transaksi.", color = MutedText, modifier = Modifier.padding(14.dp))
-                        }
-                    }
-                    items(history, key = { it.transaction.id }) { item ->
-                        val tx = item.transaction
-                        val value = effect(item)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val emoji = item.category?.iconName?.takeIf { isEmoji(it) }
-                            Box(
-                                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(CharcoalSurface),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (emoji != null) {
-                                    Text(emoji, fontSize = 18.sp)
-                                } else {
-                                    Icon(
-                                        historyIcon(item, value),
-                                        contentDescription = null,
-                                        tint = MutedText,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    tx.note.ifBlank { item.category?.name ?: tx.type.label },
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(dateFormat.format(Date(tx.timestamp)), fontSize = 12.sp, color = MutedText)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                (if (value > 0 && !hidden) "+" else "") + money(value),
-                                fontSize = 14.sp,
-                                color = MutedText
-                            )
-                        }
-                    }
+                }
                 }
 
                 BottomButton(
@@ -321,25 +262,5 @@ private fun BottomButton(
         Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(label, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-/** Ikon riwayat: tebak dari catatan dulu, kalau tidak cocok pakai ikon kategori. */
-private fun historyIcon(item: TransactionWithDetails, value: Long): ImageVector {
-    val tx = item.transaction
-    if (tx.type == TransactionType.TRANSFER) return Icons.Outlined.SwapHoriz
-    if (tx.type == TransactionType.ADJUSTMENT) {
-        return if (value >= 0) Icons.Outlined.NorthEast else Icons.Outlined.SouthEast
-    }
-    val words = tx.note.lowercase().split(Regex("[^a-z]+"))
-    fun has(vararg keys: String) = keys.any { it in words }
-    return when {
-        has("minum", "kopi", "teh") -> Icons.Outlined.LocalDrink
-        has("makan") -> Icons.Outlined.Restaurant
-        has("kuota", "pulsa", "internet", "wifi") -> Icons.Outlined.Wifi
-        has("bensin", "pertalite", "pertamax", "solar") -> Icons.Outlined.LocalGasStation
-        has("rokok") -> Icons.Outlined.SmokingRooms
-        tx.type == TransactionType.INCOME -> Icons.Outlined.Payments
-        else -> categoryIconFor(item.category?.name.orEmpty())
     }
 }

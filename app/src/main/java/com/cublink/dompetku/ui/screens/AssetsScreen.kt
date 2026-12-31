@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.util.BalancePrivacy
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.widthIn
@@ -116,7 +117,8 @@ fun AssetsScreen(
     // Pengaturan tampilan disimpan di HP ini saja
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("asset_view", Context.MODE_PRIVATE) }
-    var hidden by remember { mutableStateOf(prefs.getBoolean("hidden", false)) }
+    remember { BalancePrivacy.load(context) }
+    val hidden = BalancePrivacy.hidden
     var order by remember { mutableStateOf(prefs.getString("order", "").orEmpty().split(",").mapNotNull { it.toLongOrNull() }) }
     var targetVersion by remember { mutableStateOf(0) }
     val (archivedAssets, unsorted) = assets.partition { it.archived }
@@ -182,10 +184,7 @@ fun AssetsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            TotalCard(activeAssets, transactions, hidden, settings) {
-                hidden = !hidden
-                prefs.edit().putBoolean("hidden", hidden).apply()
-            }
+            TotalCard(activeAssets, transactions, hidden, settings) { BalancePrivacy.toggle(context) }
             Spacer(Modifier.height(12.dp))
         }
 
@@ -211,7 +210,7 @@ fun AssetsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!asset.photoUri.isNullOrBlank()) {
@@ -220,41 +219,40 @@ fun AssetsScreen(
                             contentDescription = asset.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(46.dp)
+                                .clip(CircleShape)
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .size(46.dp)
+                                .clip(CircleShape)
                                 .background(ObsidianBg)
-                                .border(1.dp, CardBorder, RoundedCornerShape(12.dp)),
+                                .border(1.dp, CardBorder, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            WolfMark(Modifier.size(56.dp), 0.22f)
+                            WolfMark(Modifier.size(46.dp), 0.22f)
                             Icon(
                                 assetIcon(asset.type),
                                 contentDescription = null,
                                 tint = PureWhite,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
 
-                    Spacer(Modifier.width(14.dp))
+                    Spacer(Modifier.width(12.dp))
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = asset.name,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
                             text = asset.type.label,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelSmall,
                             color = MutedText
                         )
-                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = money(asset.balance),
                             style = MaterialTheme.typography.titleSmall.copy(
@@ -286,7 +284,7 @@ fun AssetsScreen(
                         showAssetDialog = true
                     }
                     if (activeAssets.size > 1) {
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                         SquareIconButton(Icons.Outlined.DeleteOutline, "Hapus Aset") { removingAsset = asset }
                     }
                 }
@@ -500,13 +498,13 @@ internal fun assetIcon(type: AssetType) = when (type) {
 private fun SquareIconButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.dp, CardBorder, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = label, tint = MutedText, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = label, tint = MutedText, modifier = Modifier.size(18.dp))
     }
 }
 

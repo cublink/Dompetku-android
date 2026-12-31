@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.util.BalancePrivacy
 import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -146,6 +147,7 @@ fun HomeScreen(
     onQuickExportCsv: () -> Unit
 ) {
     val context = LocalContext.current
+    remember { BalancePrivacy.load(context) }
     val density = LocalDensity.current.density
 
     var selectedDateStartMs by remember { mutableStateOf<Long?>(null) }
@@ -423,7 +425,10 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = CurrencyFormatter.formatRupiah(animatedTotal.toLong()),
+                                text = if (BalancePrivacy.hidden) "Rp ••••"
+                                else CurrencyFormatter.formatRupiah(animatedTotal.toLong()),
+                                // Ketuk nominal untuk sembunyikan/tampilkan saldo
+                                modifier = Modifier.clickable { BalancePrivacy.toggle(context) },
                                 fontSize = 32.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = PureWhite
@@ -438,7 +443,8 @@ fun HomeScreen(
                                 val sign = if (net >= 0L) "+" else ""
                                 val periodText = if (selectedDateStartMs != null) CurrencyFormatter.formatDateOnly(selectedDateStartMs!!) else "Bulan ini"
                                 Text(
-                                    text = "$periodText · $sign${CurrencyFormatter.formatRupiah(net)} ($status)",
+                                    text = if (BalancePrivacy.hidden) "$periodText · Rp •••• ($status)"
+                                    else "$periodText · $sign${CurrencyFormatter.formatRupiah(net)} ($status)",
                                     fontSize = 12.sp,
                                     color = MutedText
                                 )

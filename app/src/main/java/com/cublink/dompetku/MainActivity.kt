@@ -199,7 +199,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                     onClick = { selection = emptySet(); goToTab(0) },
                     colors = navColors,
                     icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-                    label = { Text("Ringkasan", maxLines = 1) }
+                    label = { Text("Beranda", maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
