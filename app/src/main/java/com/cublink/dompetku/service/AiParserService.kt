@@ -24,7 +24,9 @@ data class ParsedTransactionResult(
     val assetHint: String,
     val note: String,
     val usedAi: Boolean,
-    val estimated: Boolean = false
+    val estimated: Boolean = false,
+    val toAssetHint: String = "",
+    val remembered: Boolean = false
 )
 
 class AiParserService(private val context: Context) {
@@ -117,8 +119,10 @@ class AiParserService(private val context: Context) {
         "Kategori tersedia: ${categories.joinToString(", ")}\n" +
             "Aset tersedia: ${assets.joinToString(", ")}\n" +
             "Jika harga tidak disebut, isi amount dengan perkiraan harga pasaran di Indonesia dan estimated=true.\n" +
+            "TRANSFER hanya untuk pindah uang antar aset milik sendiri (tarik tunai, setor, pindah ke investasi): " +
+            "asset = aset asal, toAsset = aset tujuan. Kirim uang ke orang lain tetap EXPENSE.\n" +
             "Balas HANYA dengan JSON valid: " +
-            """{"items":[{"type":"EXPENSE atau INCOME","amount":integer_rupiah,"category":"kategori_terdekat","asset":"nama_aset_atau_kosong","note":"catatan_singkat","estimated":false}]}"""
+            """{"items":[{"type":"EXPENSE, INCOME, atau TRANSFER","amount":integer_rupiah,"category":"kategori_terdekat","asset":"nama_aset_atau_kosong","toAsset":"aset_tujuan_transfer_atau_kosong","note":"catatan_singkat","estimated":false}]}"""
 
     private fun textPart(text: String) = JSONObject().put("text", text)
 
@@ -207,7 +211,11 @@ class AiParserService(private val context: Context) {
     }
 
     private fun parseAiItem(json: JSONObject, fallbackNote: String): ParsedTransactionResult {
-        val type = if (json.optString("type").uppercase() == "INCOME") TransactionType.INCOME else TransactionType.EXPENSE
+        val type = when (json.optString("type").uppercase()) {
+            "INCOME" -> TransactionType.INCOME
+            "TRANSFER" -> TransactionType.TRANSFER
+            else -> TransactionType.EXPENSE
+        }
         return ParsedTransactionResult(
             type = type,
             amount = json.optLong("amount", 0L).coerceAtLeast(0L),
@@ -215,7 +223,8 @@ class AiParserService(private val context: Context) {
             assetHint = json.optString("asset", ""),
             note = json.optString("note", fallbackNote).ifBlank { fallbackNote },
             usedAi = true,
-            estimated = json.optBoolean("estimated", false)
+            estimated = json.optBoolean("estimated", false),
+            toAssetHint = json.optString("toAsset", "")
         )
     }
 
@@ -243,6 +252,18 @@ class AiParserService(private val context: Context) {
         val type = if (isIncome) TransactionType.INCOME else TransactionType.EXPENSE
 
         val amount = extractRupiahAmount(lower)
+
+        AiMemory.detectTransfer(input, availableAssets)?.let { (from, to) ->
+            return ParsedTransactionResult(
+                type = TransactionType.TRANSFER,
+                amount = amount,
+                categoryHint = "",
+                assetHint = from,
+                note = input.trim(),
+                usedAi = false,
+                toAssetHint = to
+            )
+        }
 
         val matchedAsset = availableAssets.firstOrNull { asset ->
             lower.contains(asset.lowercase()) ||

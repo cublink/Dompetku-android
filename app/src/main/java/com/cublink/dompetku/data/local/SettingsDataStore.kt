@@ -35,9 +35,10 @@ data class UserSettings(
 
 object AvailableAiModels {
     val presets = listOf(
-        "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite (Ringan & Hemat Kuota)",
-        "gemini-3.8-flash" to "Gemini 3.8 Flash (Lebih Pintar)",
-        "gemini-2.5-flash-lite" to "Gemini 2.5 Flash-Lite (Lama)"
+        "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite (hemat kuota)",
+        "gemini-3.6-flash" to "Gemini 3.6 Flash (seimbang)",
+        "gemini-3.8-flash" to "Gemini 3.8 Flash (lebih pintar)",
+        "gemini-3.1-pro-preview" to "Gemini 3.1 Pro Preview (mungkin berbayar)"
     )
 }
 

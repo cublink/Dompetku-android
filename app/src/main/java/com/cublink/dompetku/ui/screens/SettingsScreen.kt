@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +36,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +62,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
 import coil.compose.AsyncImage
 import com.cublink.dompetku.BuildConfig
 import com.cublink.dompetku.data.local.AvailableAiModels
@@ -81,7 +84,7 @@ private enum class ActiveSettingsDialog {
     NONE, AI, GOOGLE, ALARM, HELP
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
@@ -282,6 +285,10 @@ fun SettingsScreen(
     if (activeDialog == ActiveSettingsDialog.AI) {
         var geminiKey by remember { mutableStateOf(settings.geminiApiKey) }
         var selectedModel by remember { mutableStateOf(settings.selectedAiModel) }
+        var customModel by remember {
+            mutableStateOf(AvailableAiModels.presets.none { it.first == settings.selectedAiModel })
+        }
+        var modelMenuOpen by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { activeDialog = ActiveSettingsDialog.NONE },
@@ -302,23 +309,51 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text("Pilih Model AI:", fontSize = 12.sp, color = MutedText)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AvailableAiModels.presets.forEach { (id, _) ->
-                            FilterChip(
-                                selected = selectedModel == id,
-                                onClick = { selectedModel = id },
-                                label = { Text(id, fontSize = 11.sp) }
+                    ExposedDropdownMenuBox(
+                        expanded = modelMenuOpen,
+                        onExpandedChange = { modelMenuOpen = it }
+                    ) {
+                        OutlinedTextField(
+                            value = if (customModel) "Model lain"
+                            else AvailableAiModels.presets.first { it.first == selectedModel }.second,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Model AI") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuOpen) },
+                            singleLine = true,
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(expanded = modelMenuOpen, onDismissRequest = { modelMenuOpen = false }) {
+                            AvailableAiModels.presets.forEach { (id, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label, fontSize = 13.sp) },
+                                    onClick = {
+                                        selectedModel = id
+                                        customModel = false
+                                        modelMenuOpen = false
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Model lain (ketik sendiri)", fontSize = 13.sp) },
+                                onClick = {
+                                    customModel = true
+                                    modelMenuOpen = false
+                                }
                             )
                         }
                     }
-                    OutlinedTextField(
-                        value = selectedModel,
-                        onValueChange = { selectedModel = it },
-                        label = { Text("Atau model kustom") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (customModel) {
+                        OutlinedTextField(
+                            value = selectedModel,
+                            onValueChange = { selectedModel = it },
+                            label = { Text("Nama model") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     OutlinedButton(
                         onClick = { onTestAi(geminiKey, selectedModel) },
                         modifier = Modifier.fillMaxWidth()

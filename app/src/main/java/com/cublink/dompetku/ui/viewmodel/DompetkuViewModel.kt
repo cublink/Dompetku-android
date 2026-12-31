@@ -19,7 +19,9 @@ import com.cublink.dompetku.data.model.TransactionSource
 import com.cublink.dompetku.data.model.TransactionDraft
 import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.data.model.transferUserNote
+import com.cublink.dompetku.service.AiMemory
 import com.cublink.dompetku.service.ParsedTransactionResult
+import com.cublink.dompetku.service.PastEntry
 import com.cublink.dompetku.service.ReportExporter
 import com.cublink.dompetku.worker.ReminderScheduler
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -266,19 +268,36 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Kategori & aset mengikuti catatan serupa yang pernah disimpan (termasuk hasil koreksimu). */
+    private fun applyMemory(results: List<ParsedTransactionResult>): List<ParsedTransactionResult> {
+        val history = transactions.value
+            .filterNot { it.transaction.note.startsWith("Biaya admin") }
+            .map {
+                PastEntry(it.transaction.note, it.transaction.type, it.category?.name ?: "", it.asset?.name ?: "")
+            }
+        return results.map { res ->
+            val past = AiMemory.recall(res.note, res.type, history) ?: return@map res
+            res.copy(
+                categoryHint = past.category.ifBlank { res.categoryHint },
+                assetHint = res.assetHint.ifBlank { past.asset },
+                remembered = true
+            )
+        }
+    }
+
     suspend fun parseTextOrVoice(input: String, typeHint: TransactionType): List<ParsedTransactionResult> {
         _isBusy.value = true
         return try {
             val s = settings.value
             val catNames = categories.value.map { it.name }.distinct()
             val assetNames = assets.value.map { it.name }
-            aiService.parseTextOrVoice(
+            applyMemory(aiService.parseTextOrVoice(
                 input = input,
                 apiKey = s.geminiApiKey,
                 model = s.selectedAiModel,
                 availableCategories = catNames,
                 availableAssets = assetNames
-            ).getOrThrow()
+            ).getOrThrow())
         } finally {
             _isBusy.value = false
         }
@@ -296,7 +315,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
                 model = s.selectedAiModel,
                 availableCategories = catNames,
                 availableAssets = assetNames
-            )
+            ).map { applyMemory(it) }
         } finally {
             _isBusy.value = false
         }

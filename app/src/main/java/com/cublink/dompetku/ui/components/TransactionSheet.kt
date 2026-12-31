@@ -198,6 +198,17 @@ fun TransactionSheet(
         return (sameType.firstOrNull { it.name.equals(hint, ignoreCase = true) } ?: sameType.firstOrNull())?.id
     }
 
+    fun assetIdFor(name: String): Long? = uniqueAssets.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
+
+    /** (asal, tujuan) untuk hasil transfer; selalu dua aset berbeda kalau asetnya ada dua. */
+    fun transferRouteFor(res: ParsedTransactionResult): Pair<Long, Long> {
+        val hintedTo = assetIdFor(res.toAssetHint)
+        var from = assetIdFor(res.assetHint) ?: selectedAssetId
+        if (from == hintedTo) from = uniqueAssets.firstOrNull { it.id != hintedTo }?.id ?: from
+        val to = hintedTo ?: uniqueAssets.firstOrNull { it.id != from }?.id ?: 0L
+        return from to to
+    }
+
     fun applyParsedResults(list: List<ParsedTransactionResult>, txSource: TransactionSource, photo: String?) {
         if (txType == TransactionType.TRANSFER) {
             list.firstOrNull()?.let { res ->
@@ -205,7 +216,12 @@ fun TransactionSheet(
                 if (res.note.isNotBlank()) note = res.note
                 source = txSource
                 receiptUri = photo?.let { Uri.parse(it) }
-                onMessage("Nominal & catatan diisi, cek aset asal dan tujuan")
+                if (res.type == TransactionType.TRANSFER) {
+                    val (from, to) = transferRouteFor(res)
+                    selectedAssetId = from
+                    pickedToId = to
+                }
+                onMessage("Terisi, cek aset asal dan tujuan")
             }
             return
         }
@@ -217,17 +233,23 @@ fun TransactionSheet(
             source = txSource
             estimated = single.estimated
             categoryIdFor(single.type, single.categoryHint)?.let { pickedCategoryId = it }
-            uniqueAssets.firstOrNull { it.name.equals(single.assetHint, ignoreCase = true) }
-                ?.let { selectedAssetId = it.id }
+            if (single.type == TransactionType.TRANSFER) {
+                val (from, to) = transferRouteFor(single)
+                selectedAssetId = from
+                pickedToId = to
+            } else {
+                assetIdFor(single.assetHint)?.let { selectedAssetId = it }
+            }
         } else {
             list.filter { it.amount > 0L }.forEach { res ->
+                val route = if (res.type == TransactionType.TRANSFER) transferRouteFor(res) else null
                 drafts.add(
                     TransactionDraft(
                         type = res.type,
                         amount = res.amount,
-                        assetId = uniqueAssets.firstOrNull { it.name.equals(res.assetHint, ignoreCase = true) }?.id
-                            ?: selectedAssetId,
+                        assetId = route?.first ?: assetIdFor(res.assetHint) ?: selectedAssetId,
                         categoryId = categoryIdFor(res.type, res.categoryHint),
+                        toAssetId = route?.second,
                         note = res.note,
                         timestamp = timestampMs,
                         receiptUri = photo,
@@ -239,6 +261,7 @@ fun TransactionSheet(
         }
         onMessage(
             if (list.any { it.estimated }) "Harga masih perkiraan, cek dulu sebelum simpan"
+            else if (list.any { it.remembered }) "Disesuaikan dengan kebiasaanmu, cek dulu"
             else if (list.first().usedAi) "Berhasil diekstrak dengan AI!"
             else "Berhasil diekstrak (Mode Lokal)"
         )
