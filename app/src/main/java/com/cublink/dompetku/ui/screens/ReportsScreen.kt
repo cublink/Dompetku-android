@@ -314,6 +314,7 @@ fun ReportsScreen(
                 }
             }
 
+            val percents = wholePercents(expenseByCategory.map { it.value })
             items(expenseByCategory.withIndex().toList(), key = { it.value.key }) { indexed ->
                 val idx = indexed.index
                 val (catName, amount) = indexed.value
@@ -344,7 +345,7 @@ fun ReportsScreen(
                                 Text(catName, fontWeight = FontWeight.SemiBold)
                             }
                             Text(
-                                "${CurrencyFormatter.formatRupiah(amount)} (${(pct * 100).toInt()}%)",
+                                "${CurrencyFormatter.formatRupiah(amount)} (${percents[idx]}%)",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -628,4 +629,16 @@ private fun DebtProgressRow(name: String, progress: ReportMath.DebtProgress) {
             Text(estimate, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+/** Persen bulat yang jumlahnya selalu 100: sisa pembagian diberikan ke pecahan terbesar. */
+private fun wholePercents(amounts: List<Long>): List<Int> {
+    val total = amounts.sum()
+    if (total <= 0L) return List(amounts.size) { 0 }
+    val percents = amounts.map { (it * 100 / total).toInt() }.toMutableList()
+    amounts.indices
+        .sortedByDescending { amounts[it] * 100 % total }
+        .take(100 - percents.sum())
+        .forEach { percents[it]++ }
+    return percents
 }
