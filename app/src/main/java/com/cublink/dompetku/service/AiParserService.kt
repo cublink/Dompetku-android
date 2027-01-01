@@ -9,6 +9,7 @@ import android.net.Uri
 import android.util.Base64
 import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.util.DateHint
+import com.cublink.dompetku.util.ReceiptMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -20,6 +21,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 data class ParsedTransactionResult(
     val type: TransactionType,
@@ -125,18 +127,19 @@ class AiParserService(private val context: Context) {
 
             val prompt = buildString {
                 appendLine("Foto ini berisi struk/nota belanja Indonesia ATAU produk yang dibeli.")
-                appendLine("- Jika struk: hasilkan SATU item, type=EXPENSE, estimated=false.")
-                appendLine("  amount = TOTAL AKHIR yang dibayar (setelah diskon dan pajak). JANGAN pakai subtotal,")
-                appendLine("  uang tunai yang diserahkan, kembalian, DPP, poin, atau saldo kartu.")
-                appendLine("  Kalau total tidak terbaca, isi amount 0. Jangan mengarang angka.")
-                appendLine("  note = nama barang yang dibeli saja, dirapikan dari singkatan, maksimal 3 lalu \"+N lainnya\".")
-                appendLine("  JANGAN masukkan ke note: nama PT/perusahaan penerbit struk, bank atau penerbit kartu, mesin EDC,")
-                appendLine("  alamat, telepon, NPWP, nama kasir, nomor struk, promo, atau ucapan terima kasih.")
-                appendLine("  Hanya jika tidak ada nama barang yang terbaca (mis. slip EDC), note = nama toko yang singkat.")
+                appendLine("- Jika struk: SATU item untuk SETIAP baris barang (jangan digabung), type=EXPENSE, estimated=false.")
+                appendLine("  note = nama barang, dirapikan dari singkatan, tambah \"x2\" dst kalau jumlahnya lebih dari 1.")
+                appendLine("  amount = harga total baris itu (jumlah x harga satuan) SEBELUM diskon.")
+                appendLine("  Tambahkan \"discount\" di item = potongan khusus barang itu (angka positif, 0 kalau tidak ada).")
+                appendLine("  Tambahkan \"total\" di level atas JSON = TOTAL AKHIR yang dibayar setelah semua diskon dan pajak,")
+                appendLine("  0 kalau tidak terbaca. JANGAN pakai uang tunai yang diserahkan, kembalian, DPP, atau poin.")
+                appendLine("  Baris diskon, subtotal, pajak, total, tunai, dan kembalian BUKAN barang.")
+                appendLine("  Nama toko, PT/CV penerbit, bank, alamat, telepon, NPWP, kasir, dan iklan juga BUKAN barang.")
+                appendLine("  Hanya jika tidak ada baris barang (mis. slip EDC): satu item senilai total, note = nama toko singkat.")
                 appendLine("  asset = aset tunai kalau dibayar TUNAI, selain itu kosong.")
-                appendLine("  date = tanggal transaksi di struk (format Indonesia: hari/bulan/tahun) sebagai \"YYYY-MM-DD\",")
+                appendLine("  date = tanggal transaksi di struk (format Indonesia: hari.bulan.tahun) sebagai \"YYYY-MM-DD\",")
                 appendLine("  atau kosong kalau tidak jelas.")
-                appendLine("- Jika produk: satu item per jenis produk, note = merek, nama, ukuran dan jumlahnya,")
+                appendLine("- Jika produk (bukan struk): total=0, satu item per jenis produk, note = merek, nama, ukuran dan jumlahnya,")
                 appendLine("  amount = perkiraan harga eceran di Indonesia dikali jumlah, estimated=true.")
                 appendLine("  Jika label harga terlihat di foto, pakai harga itu dan estimated=false.")
                 appendLine(itemRules(availableCategories, availableAssets))
@@ -144,7 +147,8 @@ class AiParserService(private val context: Context) {
             // Tanggal struk yang tidak masuk akal (salah baca) diabaikan
             val now = System.currentTimeMillis()
             val sane = (now - TimeUnit.DAYS.toMillis(366))..(now + TimeUnit.DAYS.toMillis(1))
-            val items = askForItems(apiKey, model, prompt, base64Image, "Foto belanja")
+            val root = askForJson(apiKey, model, prompt, base64Image)
+            val items = applyReceiptTotal(root, itemsFrom(root, "Foto belanja"))
                 .map { item -> item.copy(dateMs = item.dateMs?.takeIf { it in sane }) }
             Result.success(refinePrices(apiKey, model, items))
         } catch (e: Exception) {
@@ -169,7 +173,31 @@ class AiParserService(private val context: Context) {
         prompt: String,
         base64Image: String?,
         fallbackNote: String
-    ): List<ParsedTransactionResult> {
+    ): List<ParsedTransactionResult> = itemsFrom(askForJson(apiKey, model, prompt, base64Image), fallbackNote)
+
+    private fun itemsFrom(root: JSONObject, fallbackNote: String): List<ParsedTransactionResult> {
+        val array = root.getJSONArray("items")
+        val items = (0 until array.length()).map { parseAiItem(array.getJSONObject(it), fallbackNote) }
+        check(items.isNotEmpty()) { "Tidak ada barang/transaksi yang terbaca" }
+        return items
+    }
+
+    /** Untuk struk: harga tiap barang dikurangi diskon dan disamakan dengan total yang dibayar. */
+    private fun applyReceiptTotal(root: JSONObject, items: List<ParsedTransactionResult>): List<ParsedTransactionResult> {
+        if (items.any { it.estimated }) return items
+        val array = root.getJSONArray("items")
+        val discounts = items.indices.map { abs(array.getJSONObject(it).optLong("discount", 0L)) }
+        val split = ReceiptMath.split(items.map { it.amount }, discounts, root.optLong("total", 0L))
+        val result = items.mapIndexed { i, item -> item.copy(amount = split.amounts[i]) }
+        if (split.leftover <= 0L) return result
+        return result + result.last().copy(
+            amount = split.leftover,
+            categoryHint = "Lainnya",
+            note = "Selisih struk (cek barang yang terlewat)"
+        )
+    }
+
+    private fun askForJson(apiKey: String, model: String, prompt: String, base64Image: String?): JSONObject {
         val parts = JSONArray().put(textPart(prompt))
         if (base64Image != null) {
             parts.put(
@@ -185,10 +213,7 @@ class AiParserService(private val context: Context) {
                 "generationConfig",
                 JSONObject().put("temperature", 0.1).put("responseMimeType", "application/json")
             )
-        val array = JSONObject(jsonOnly(callGemini(apiKey, model, body))).getJSONArray("items")
-        val items = (0 until array.length()).map { parseAiItem(array.getJSONObject(it), fallbackNote) }
-        check(items.isNotEmpty()) { "Tidak ada barang/transaksi yang terbaca" }
-        return items
+        return JSONObject(jsonOnly(callGemini(apiKey, model, body)))
     }
 
     /** Cek ulang harga perkiraan lewat Google Search. Kalau gagal, perkiraan awal dipakai. */
@@ -381,7 +406,10 @@ class AiParserService(private val context: Context) {
         fun open() = context.contentResolver.openInputStream(uri)
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        open()?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // Mode bounds selalu mengembalikan null, jadi yang dicek hanya ukurannya
+        val boundsStream = open() ?: return null
+        boundsStream.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxDim) sample *= 2
 

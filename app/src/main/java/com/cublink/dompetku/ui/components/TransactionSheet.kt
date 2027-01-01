@@ -1,5 +1,12 @@
 package com.cublink.dompetku.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.IconButton
@@ -222,6 +229,8 @@ fun TransactionSheet(
 
     val drafts = remember { mutableStateListOf<TransactionDraft>() }
     var estimated by remember { mutableStateOf(false) }
+    // Teks kemajuan saat AI membaca foto; null = tidak sedang membaca
+    var reading by remember { mutableStateOf<String?>(null) }
 
     fun categoryIdFor(type: TransactionType, hint: String): Long? {
         val sameType = categories.filter { it.type == type }
@@ -246,11 +255,16 @@ fun TransactionSheet(
         return from to to
     }
 
-    fun applyParsedResults(list: List<ParsedTransactionResult>, txSource: TransactionSource, photo: String?) {
+    fun applyParsedResults(
+        list: List<ParsedTransactionResult>,
+        txSource: TransactionSource,
+        photo: String?,
+        asList: Boolean = false
+    ) {
         fun timeFor(res: ParsedTransactionResult) =
             res.dateMs?.let { DateHint.withDate(timestampMs, it) } ?: timestampMs
         val single = list.singleOrNull()
-        if (single != null && drafts.isEmpty()) {
+        if (single != null && drafts.isEmpty() && !asList) {
             // Tab mengikuti isi ucapan/foto, apa pun tab yang sedang terbuka
             txType = single.type
             if (single.amount > 0L) amountStr = single.amount.toString()
@@ -326,12 +340,21 @@ fun TransactionSheet(
 
     fun readPhotos(uris: List<Uri>) {
         scope.launch {
-            uris.forEach { uri ->
-                if (uris.size == 1) receiptUri = uri
-                onParseReceipt(uri).fold(
-                    onSuccess = { applyParsedResults(it, TransactionSource.AI_RECEIPT, uri.toString()) },
-                    onFailure = { onMessage(it.localizedMessage ?: "Gagal membaca foto") }
-                )
+            try {
+                uris.forEachIndexed { index, uri ->
+                    reading = if (uris.size == 1) "AI sedang membaca foto…"
+                    else "AI sedang membaca foto ${index + 1} dari ${uris.size}…"
+                    if (uris.size == 1) receiptUri = uri
+                    onParseReceipt(uri).fold(
+                        // Banyak foto: semua masuk daftar supaya tidak saling menimpa di formulir
+                        onSuccess = {
+                            applyParsedResults(it, TransactionSource.AI_RECEIPT, uri.toString(), asList = uris.size > 1)
+                        },
+                        onFailure = { onMessage(it.localizedMessage ?: "Gagal membaca foto") }
+                    )
+                }
+            } finally {
+                reading = null
             }
         }
     }
@@ -431,6 +454,7 @@ fun TransactionSheet(
         dragHandle = null,
         modifier = Modifier.statusBarsPadding()
     ) {
+        Box {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -768,6 +792,14 @@ fun TransactionSheet(
                 }
             }
 
+            if (drafts.size > 1) {
+                Text(
+                    "${drafts.size} transaksi · Total ${CurrencyFormatter.formatRupiah(drafts.sumOf { it.amount })}",
+                    color = PureWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
             drafts.forEachIndexed { index, draft ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -855,6 +887,50 @@ fun TransactionSheet(
             }
 
             Spacer(Modifier.height(16.dp))
+        }
+
+        val loadingText = reading ?: "AI sedang memproses…".takeIf { isBusy }
+        if (loadingText != null) {
+            AiLoadingOverlay(loadingText, Modifier.matchParentSize())
+        }
+        }
+    }
+}
+
+/** Menutupi formulir selama AI bekerja, supaya jelas masih diproses. */
+@Composable
+private fun AiLoadingOverlay(text: String, modifier: Modifier) {
+    val pulse by rememberInfiniteTransition(label = "aiPulse").animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.2f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "aiPulseScale"
+    )
+    Box(
+        modifier = modifier
+            .background(ObsidianBg.copy(alpha = 0.9f))
+            // Sentuhan ditahan supaya formulir tidak terubah di tengah proses
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(88.dp)) {
+                CircularProgressIndicator(color = PureWhite, strokeWidth = 3.dp, modifier = Modifier.fillMaxSize())
+                Icon(
+                    Icons.Outlined.AutoAwesome,
+                    contentDescription = null,
+                    tint = PureWhite,
+                    modifier = Modifier.size(32.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(text, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Spacer(Modifier.height(4.dp))
+            Text("Mohon tunggu sebentar", color = MutedText, fontSize = 12.sp)
         }
     }
 }
