@@ -1,5 +1,9 @@
 package com.cublink.dompetku.ui.screens
 
+import java.util.Calendar
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.RadioButton
+import android.app.DatePickerDialog
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -79,20 +83,21 @@ fun BudgetScreen(
     onSavePlan: (BudgetPlan) -> Unit,
     onSaveCategoryBudget: (Long, Long) -> Unit
 ) {
-    val status = BudgetData.status(plan, monthlyBudget, assets, transactions)
+    val status = BudgetData.status(plan, monthlyBudget, assets, transactions, categories = categories)
     val period = status.period
     val monthExpenses = transactions.filter {
         it.transaction.timestamp in period && it.transaction.type == TransactionType.EXPENSE
     }
     var editingPlan by remember { mutableStateOf(false) }
+    var editingPeriod by remember { mutableStateOf(false) }
 
     val expenseCategories = remember(categories) {
         categories.filter { it.type == TransactionType.EXPENSE }
     }
 
-    val isOver = status.budget > 0L && status.spent > status.budget
-    val targetRatio =
-        if (status.budget > 0L) (status.spent.toFloat() / status.budget.toFloat()).coerceIn(0f, 1f) else 0f
+    val targetRatio = if (status.dailyBudget > 0L) {
+        (status.dailySpent.toFloat() / status.dailyBudget.toFloat()).coerceIn(0f, 1f)
+    } else 0f
 
     val animatedProgress by animateFloatAsState(
         targetValue = targetRatio,
@@ -117,34 +122,67 @@ fun BudgetScreen(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "Periode gaji ${shortDate(period.start)} – ${shortDate(period.end - 1)} · " +
-                    "hari ke-${period.dayNumber} dari ${period.totalDays}",
+                    "hari ke-${period.dayNumber} dari ${period.totalDays}  ✎",
                 style = MaterialTheme.typography.bodySmall,
                 color = MutedText,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { editingPeriod = true }
+                    .padding(vertical = 6.dp)
             )
         }
 
-        item {
-            PlanCard("HARI INI MASIH BOLEH") {
-                if (status.budget <= 0L && !status.hasPlan) {
+        if (status.budget <= 0L && !status.hasPlan) {
+            item {
+                PlanCard("JATAH HARI INI") {
                     Text("Buat rencana dulu supaya jatah harianmu bisa dihitung.", color = PureWhite)
-                } else {
+                }
+            }
+        } else {
+            item {
+                PlanCard("JATAH HARI INI") {
+                    val left = status.todayLeft
                     Text(
-                        rupiah(status.todayLeft),
+                        if (left < 0L) "Lewat ${rupiah(-left)}" else "Sisa ${rupiah(left)}",
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (status.todayLeft < 0L) Warning else PureWhite
+                        color = when {
+                            left >= 0L -> PureWhite
+                            status.over -> Warning
+                            else -> Caution
+                        }
                     )
+                    AmountRow("Jatah hari ini", rupiah(status.todayShare))
+                    AmountRow("Terpakai hari ini", rupiah(status.todaySpent))
+                    if (period.daysLeft > 1) {
+                        AmountRow("Mulai besok, per hari", rupiah(status.tomorrowShare), bold = true)
+                    }
+                }
+            }
+
+            item {
+                PlanCard("PERIODE INI") {
                     val (message, color) = when {
-                        isOver -> "Jatah periode ini sudah habis" to Warning
+                        status.over -> "Jatah periode ini sudah habis" to Warning
                         status.tooFast -> "Terlalu cepat, rem dulu belanjanya" to Caution
-                        else -> "Aman, sesuai laju" to Safe
+                        else -> "Masih aman" to Safe
                     }
                     Text(message, color = color, fontWeight = FontWeight.SemiBold)
-                    Bar(animatedProgress, if (isOver) Warning else PureWhite)
-                    AmountRow("Terpakai", rupiah(status.spent))
-                    AmountRow("Sisa jatah", rupiah(status.remaining))
+                    Bar(animatedProgress, if (status.over) Warning else PureWhite)
                     AmountRow("Jatah periode ini", rupiah(status.budget))
+                    if (status.required > 0L) {
+                        AmountRow("Disisihkan untuk wajib", rupiah(-status.required))
+                        AmountRow("Untuk belanja harian", rupiah(status.dailyBudget))
+                    }
+                    AmountRow("Terpakai harian", rupiah(status.dailySpent))
+                    AmountRow("Sisa harian", rupiah(status.dailyBudget - status.dailySpent), bold = true)
+                    if (status.required > status.budget) {
+                        Text(
+                            "Kebutuhan wajib melebihi jatah periode ini.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Warning
+                        )
+                    }
                 }
             }
         }
@@ -221,8 +259,7 @@ fun BudgetScreen(
                         rupiah(status.freeShare)
                     )
                     Text(
-                        "Semua pemasukan selain kategori Gaji, dikurangi pengeluaran kategori " +
-                            "Operasional Gojek (kalau kamu buat). " +
+                        "Semua pemasukan selain kategori Gaji, dikurangi kategori bertanda Biaya usaha. " +
                             "Ini saran pembagian; uangnya tetap kamu pindahkan sendiri.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedText
@@ -325,7 +362,12 @@ fun BudgetScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(cat.name, fontWeight = FontWeight.SemiBold, color = PureWhite)
+                        val tag = when (cat.id) {
+                            in plan.requiredCategories -> " · Wajib"
+                            in plan.businessCategories -> " · Biaya usaha"
+                            else -> ""
+                        }
+                        Text(cat.name + tag, fontWeight = FontWeight.SemiBold, color = PureWhite)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = if (limitCat > 0L) CurrencyFormatter.formatRupiah(limitCat) else "Atur Batas",
@@ -394,28 +436,87 @@ fun BudgetScreen(
         )
     }
 
+    if (editingPeriod) {
+        PeriodDialog(
+            start = period.start,
+            lastDay = period.end - 1,
+            manual = plan.periodStart > 0L && period.start == plan.periodStart,
+            onDismiss = { editingPeriod = false },
+            onSave = { start, end ->
+                onSavePlan(plan.copy(periodStart = start, periodEnd = end))
+                editingPeriod = false
+            }
+        )
+    }
+
     editingCategory?.let { cat ->
         var catBudgetStr by remember(cat.id) {
             mutableStateOf(if (cat.monthlyBudget > 0L) cat.monthlyBudget.toString() else "")
         }
+        var kind by remember(cat.id) {
+            mutableStateOf(
+                when (cat.id) {
+                    in plan.requiredCategories -> CategoryKind.REQUIRED
+                    in plan.businessCategories -> CategoryKind.BUSINESS
+                    else -> CategoryKind.DAILY
+                }
+            )
+        }
+        val amount = catBudgetStr.toLongOrNull() ?: 0L
         AlertDialog(
             onDismissRequest = { editingCategory = null },
             title = { Text("Anggaran: ${cat.name}") },
             text = {
-                OutlinedTextField(
-                    value = catBudgetStr,
-                    onValueChange = { catBudgetStr = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Batas Bulanan (Rp)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = catBudgetStr,
+                        onValueChange = { catBudgetStr = it.filter { ch -> ch.isDigit() }.take(12) },
+                        label = { Text("Batas per periode (Rp)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    CategoryKind.entries.forEach { option ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { kind = option },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = kind == option, onClick = { kind = option })
+                            Column {
+                                Text(option.label, fontWeight = FontWeight.SemiBold)
+                                Text(option.hint, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (kind == CategoryKind.REQUIRED && amount == 0L) {
+                        Text(
+                            "Isi nominalnya supaya bisa disisihkan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Warning
+                        )
+                    }
+                }
             },
             confirmButton = {
-                Button(onClick = {
-                    onSaveCategoryBudget(cat.id, catBudgetStr.toLongOrNull() ?: 0L)
-                    editingCategory = null
-                }) {
+                Button(
+                    enabled = kind != CategoryKind.REQUIRED || amount > 0L,
+                    onClick = {
+                        onSaveCategoryBudget(cat.id, amount)
+                        val updated = plan.copy(
+                            requiredCategories = if (kind == CategoryKind.REQUIRED) {
+                                plan.requiredCategories + cat.id
+                            } else plan.requiredCategories - cat.id,
+                            businessCategories = if (kind == CategoryKind.BUSINESS) {
+                                plan.businessCategories + cat.id
+                            } else plan.businessCategories - cat.id
+                        )
+                        if (updated != plan) onSavePlan(updated)
+                        editingCategory = null
+                    }
+                ) {
                     Text("Simpan")
                 }
             },
@@ -427,6 +528,80 @@ fun BudgetScreen(
         )
     }
 }
+
+private enum class CategoryKind(val label: String, val hint: String) {
+    DAILY("Harian", "Memotong jatah harian."),
+    REQUIRED("Wajib", "Disisihkan di awal periode, mis. iuran atau kuota."),
+    BUSINESS("Biaya usaha", "Dipotong dari pendapatan tidak tetap.")
+}
+
+@Composable
+private fun PeriodDialog(
+    start: Long,
+    lastDay: Long,
+    manual: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (Long, Long) -> Unit
+) {
+    val context = LocalContext.current
+    fun day(time: Long, shift: Int = 0) = Calendar.getInstance().apply {
+        timeInMillis = time
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        add(Calendar.DAY_OF_MONTH, shift)
+    }.timeInMillis
+
+    var from by remember { mutableStateOf(day(start)) }
+    var until by remember { mutableStateOf(day(lastDay)) }
+    val today = day(System.currentTimeMillis())
+    val valid = from <= today && until >= today
+
+    fun pick(current: Long, onPicked: (Long) -> Unit) {
+        val cal = Calendar.getInstance().apply { timeInMillis = current }
+        DatePickerDialog(
+            context,
+            { _, y, m, d ->
+                onPicked(day(Calendar.getInstance().apply { set(y, m, d) }.timeInMillis))
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        ).show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Periode gaji") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { pick(from) { from = it } }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Dari: ${fullDate(from)}")
+                }
+                OutlinedButton(onClick = { pick(until) { until = it } }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Sampai: ${fullDate(until)}")
+                }
+                Text(
+                    if (valid) {
+                        "Berlaku untuk periode ini. Periode berikutnya kembali otomatis."
+                    } else "Periode harus mencakup hari ini.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (valid) Color.Unspecified else Warning
+                )
+                if (manual) {
+                    TextButton(onClick = { onSave(0L, 0L) }) { Text("Kembalikan otomatis") }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = valid, onClick = { onSave(from, day(until, 1)) }) { Text("Simpan") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+    )
+}
+
+private fun fullDate(time: Long) = SimpleDateFormat("d MMMM yyyy", Locale("id", "ID")).format(Date(time))
 
 private val Warning = Color(0xFFEF4444)
 private val Caution = Color(0xFFF59E0B)
@@ -552,7 +727,7 @@ private fun PlanDialog(
                 enabled = valid,
                 onClick = {
                     onSave(
-                        BudgetPlan(
+                        plan.copy(
                             fixedIncome = income.toLongOrNull() ?: 0L,
                             savingsPercent = savingsValue,
                             installment = installment.toLongOrNull() ?: 0L,

@@ -36,6 +36,9 @@ object BackupCodec {
                         .put("fixedIncome", it.fixedIncome).put("savingsPercent", it.savingsPercent)
                         .put("installment", it.installment).put("emergencyPercent", it.emergencyPercent)
                         .put("debtPercent", it.debtPercent)
+                        .put("requiredCategories", JSONArray(it.requiredCategories.toList()))
+                        .put("businessCategories", JSONArray(it.businessCategories.toList()))
+                        .put("periodStart", it.periodStart).put("periodEnd", it.periodEnd)
                 )
             }
         }
@@ -60,6 +63,11 @@ object BackupCodec {
                 .put("toAssetId", it.toAssetId ?: JSONObject.NULL)
         }))
         .toString()
+
+    private fun JSONObject.idSet(key: String): Set<Long> {
+        val array = optJSONArray(key) ?: return emptySet()
+        return (0 until array.length()).map { array.getLong(it) }.toSet()
+    }
 
     /** Melempar exception jika file bukan cadangan Dompetku yang utuh. */
     fun decode(text: String): BackupData {
@@ -119,7 +127,11 @@ object BackupCodec {
                 savingsPercent = it.getInt("savingsPercent"),
                 installment = it.getLong("installment"),
                 emergencyPercent = it.getInt("emergencyPercent"),
-                debtPercent = it.getInt("debtPercent")
+                debtPercent = it.getInt("debtPercent"),
+                requiredCategories = it.idSet("requiredCategories"),
+                businessCategories = it.idSet("businessCategories"),
+                periodStart = it.optLong("periodStart"),
+                periodEnd = it.optLong("periodEnd")
             )
         }
 

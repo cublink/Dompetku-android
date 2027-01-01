@@ -13,8 +13,8 @@ android {
         applicationId = "com.cublink.dompetku"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.3.0"
+        versionCode = 6
+        versionName = "3.3.1"
         manifestPlaceholders["appLabel"] = "@string/app_name"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

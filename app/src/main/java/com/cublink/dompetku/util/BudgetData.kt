@@ -1,6 +1,7 @@
 package com.cublink.dompetku.util
 
 import com.cublink.dompetku.data.local.entity.AssetEntity
+import com.cublink.dompetku.data.local.entity.CategoryEntity
 import com.cublink.dompetku.data.local.entity.TransactionWithDetails
 import com.cublink.dompetku.data.model.AssetType
 import com.cublink.dompetku.data.model.TransactionType
@@ -24,7 +25,8 @@ object BudgetData {
         manualBudget: Long,
         assets: List<AssetEntity>,
         transactions: List<TransactionWithDetails>,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        categories: List<CategoryEntity> = emptyList()
     ): BudgetMath.Status {
         val debtIds = Debt.ids(assets)
         val records = transactions.mapNotNull {
@@ -35,8 +37,10 @@ object BudgetData {
                 tx.type == TransactionType.EXPENSE -> BudgetMath.Kind.EXPENSE
                 else -> return@mapNotNull null
             }
-            BudgetMath.Record(tx.timestamp, kind, tx.amount, it.category?.name ?: "Lainnya")
+            BudgetMath.Record(tx.timestamp, kind, tx.amount, it.category?.name ?: "Lainnya", tx.categoryId)
         }
-        return BudgetMath.status(plan, manualBudget, records, autoInstallment(assets, transactions), now)
+        return BudgetMath.status(plan, manualBudget, records, autoInstallment(assets, transactions), now,
+            // Batas kategori ikut menempel di transaksi; daftar kategori melengkapi yang belum ada transaksinya
+            (transactions.mapNotNull { it.category } + categories).associate { it.id to it.monthlyBudget })
     }
 }

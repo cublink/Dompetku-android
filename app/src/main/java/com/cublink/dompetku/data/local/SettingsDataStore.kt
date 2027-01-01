@@ -46,6 +46,9 @@ object AvailableAiModels {
 
 class SettingsDataStore(private val context: Context) {
 
+    private fun idSet(text: String?): Set<Long> =
+        text.orEmpty().split(",").mapNotNull { it.toLongOrNull() }.toSet()
+
     private object Keys {
         val USER_NAME = stringPreferencesKey("user_name")
         val USER_EMAIL = stringPreferencesKey("user_email")
@@ -63,6 +66,10 @@ class SettingsDataStore(private val context: Context) {
         val PLAN_INSTALLMENT = longPreferencesKey("plan_installment")
         val PLAN_EMERGENCY = intPreferencesKey("plan_emergency_percent")
         val PLAN_DEBT = intPreferencesKey("plan_debt_percent")
+        val PLAN_REQUIRED = stringPreferencesKey("plan_required_categories")
+        val PLAN_BUSINESS = stringPreferencesKey("plan_business_categories")
+        val PLAN_PERIOD_START = longPreferencesKey("plan_period_start")
+        val PLAN_PERIOD_END = longPreferencesKey("plan_period_end")
         val GOOGLE_WEB_CLIENT_ID = stringPreferencesKey("google_web_client_id")
         val LIGHT_THEME = booleanPreferencesKey("light_theme")
         val LOGO_EMOJI = stringPreferencesKey("logo_emoji")
@@ -90,7 +97,11 @@ class SettingsDataStore(private val context: Context) {
                 savingsPercent = prefs[Keys.PLAN_SAVINGS] ?: 20,
                 installment = prefs[Keys.PLAN_INSTALLMENT] ?: 0L,
                 emergencyPercent = prefs[Keys.PLAN_EMERGENCY] ?: 40,
-                debtPercent = prefs[Keys.PLAN_DEBT] ?: 30
+                debtPercent = prefs[Keys.PLAN_DEBT] ?: 30,
+                requiredCategories = idSet(prefs[Keys.PLAN_REQUIRED]),
+                businessCategories = idSet(prefs[Keys.PLAN_BUSINESS]),
+                periodStart = prefs[Keys.PLAN_PERIOD_START] ?: 0L,
+                periodEnd = prefs[Keys.PLAN_PERIOD_END] ?: 0L
             ),
             googleWebClientId = prefs[Keys.GOOGLE_WEB_CLIENT_ID] ?: "",
             lightTheme = prefs[Keys.LIGHT_THEME] ?: false,
@@ -170,6 +181,10 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.PLAN_INSTALLMENT] = plan.installment.coerceAtLeast(0L)
             it[Keys.PLAN_EMERGENCY] = plan.emergencyPercent.coerceIn(0, 100)
             it[Keys.PLAN_DEBT] = plan.debtPercent.coerceIn(0, 100)
+            it[Keys.PLAN_REQUIRED] = plan.requiredCategories.joinToString(",")
+            it[Keys.PLAN_BUSINESS] = plan.businessCategories.joinToString(",")
+            it[Keys.PLAN_PERIOD_START] = plan.periodStart
+            it[Keys.PLAN_PERIOD_END] = plan.periodEnd
         }
     }
 

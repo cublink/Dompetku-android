@@ -344,7 +344,7 @@ class AiParserService(private val context: Context) {
                 (asset.contains("tabungan", true) && (lower.contains("bank") || lower.contains("bca") || lower.contains("bri") || lower.contains("mandiri") || lower.contains("transfer")))
         } ?: ""
 
-        // Nama terpanjang menang, supaya "Operasional Gojek" tidak terbaca sebagai "Gojek"
+        // Nama terpanjang menang, supaya nama kategori yang lebih lengkap tidak kalah
         val matchedCategory = availableCategories
             .filter { lower.contains(it.lowercase()) }
             .maxByOrNull { it.length } ?: guessCategoryByKeyword(lower, isIncome)

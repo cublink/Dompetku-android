@@ -340,7 +340,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Kategori milik jenis lain (mis. pemasukan "Gojek" untuk ongkos naik gojek) ditebak ulang. */
+    /** Kategori milik jenis lain (mis. nama kategori pemasukan dipakai untuk pengeluaran) ditebak ulang. */
     private fun fixCategoryType(res: ParsedTransactionResult): ParsedTransactionResult {
         if (res.type == TransactionType.TRANSFER) return res
         val valid = categories.value.any { it.type == res.type && it.name.equals(res.categoryHint, ignoreCase = true) }

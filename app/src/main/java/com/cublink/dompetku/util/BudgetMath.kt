@@ -9,19 +9,31 @@ data class BudgetPlan(
     /** 0 = dihitung otomatis dari pembayaran hutang yang tercatat. */
     val installment: Long = 0L,
     val emergencyPercent: Int = 40,
-    val debtPercent: Int = 30
+    val debtPercent: Int = 30,
+    /** Kategori yang jatahnya disisihkan di awal periode, sebesar batas kategorinya. */
+    val requiredCategories: Set<Long> = emptySet(),
+    /** Kategori biaya usaha: dipotong dari pendapatan tidak tetap, bukan dari jatah belanja. */
+    val businessCategories: Set<Long> = emptySet(),
+    /** Koreksi manual periode berjalan (awal hari, akhir eksklusif); 0 = otomatis. */
+    val periodStart: Long = 0L,
+    val periodEnd: Long = 0L
 )
 
 object BudgetMath {
     const val SALARY_CATEGORY = "Gaji"
-    const val GOJEK_COST_CATEGORY = "Operasional Gojek"
     private const val PAYDAY = 25
     private fun Record.inCategory(name: String) = category.trim().equals(name, ignoreCase = true)
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
     enum class Kind { INCOME, EXPENSE, DEBT_PAYMENT }
 
-    data class Record(val time: Long, val kind: Kind, val amount: Long, val category: String)
+    data class Record(
+        val time: Long,
+        val kind: Kind,
+        val amount: Long,
+        val category: String,
+        val categoryId: Long? = null
+    )
 
     data class Period(val start: Long, val end: Long, val totalDays: Int, val dayNumber: Int) {
         val daysLeft get() = totalDays - dayNumber + 1
@@ -41,17 +53,26 @@ object BudgetMath {
         val emergencyShare: Long,
         val debtShare: Long,
         val freeShare: Long,
+        /** Jatah belanja satu periode, termasuk kebutuhan wajib. */
         val budget: Long,
         val spent: Long,
-        val spentToday: Long,
-        /** Sisa jatah untuk hari ini; minus berarti sudah lewat. */
-        val todayLeft: Long,
+        /** Disisihkan untuk kategori wajib. */
+        val required: Long,
+        /** Jatah untuk belanja harian = budget - required. */
+        val dailyBudget: Long,
+        /** Belanja harian, termasuk kelebihan kategori wajib. */
+        val dailySpent: Long,
+        val todayShare: Long,
+        val todaySpent: Long,
+        val tomorrowShare: Long,
         val savingsSafe: Long,
         val salaryRecorded: Boolean,
         val cashLeft: Long
     ) {
-        val remaining get() = budget - spent
-        val tooFast get() = budget > 0L && spent > budget * period.dayNumber / period.totalDays * 11 / 10
+        val todayLeft get() = todayShare - todaySpent
+        val over get() = dailySpent > dailyBudget
+        val tooFast
+            get() = dailyBudget > 0L && dailySpent > dailyBudget * period.dayNumber / period.totalDays * 11 / 10
     }
 
     private fun startOfDay(time: Long): Calendar = Calendar.getInstance().apply {
@@ -82,11 +103,24 @@ object BudgetMath {
         return recorded?.let { startOfDay(it).timeInMillis } ?: planned
     }
 
-    fun period(now: Long, salaryTimes: List<Long>): Period {
-        val starts = (-2..2).map { periodStart(now, it, salaryTimes) }
+    fun period(now: Long, salaryTimes: List<Long>, manualStart: Long = 0L, manualEnd: Long = 0L): Period {
+        val starts = (-2..3).map { periodStart(now, it, salaryTimes) }
         val index = starts.indexOfLast { it <= now }
-        val start = starts[index]
-        val end = starts[index + 1]
+        var start = starts[index]
+        var end = starts[index + 1]
+
+        if (manualStart > 0L && manualEnd > manualStart) {
+            if (now >= manualStart && now < manualEnd) {
+                start = manualStart
+                end = manualEnd
+            } else if (now >= manualEnd && start < manualEnd) {
+                // Menyambung periode manual; lewati gajian yang terlalu dekat supaya tidak jadi periode mini
+                start = manualEnd
+                val minimumEnd = startOfDay(manualEnd).apply { add(Calendar.DAY_OF_MONTH, 10) }.timeInMillis
+                end = starts.first { it > minimumEnd }
+            }
+        }
+
         fun days(from: Long, to: Long) = Math.round((to - from).toDouble() / DAY_MS).toInt()
         return Period(start, end, days(start, end), days(start, startOfDay(now).timeInMillis) + 1)
     }
@@ -100,32 +134,46 @@ object BudgetMath {
         else minOf(remaining, payments.sorted()[(payments.size - 1) / 2])
     }
 
+    /** [limits] = batas tiap kategori (id ke nominal), dipakai untuk kategori wajib. */
     fun status(
         plan: BudgetPlan,
         manualBudget: Long,
         records: List<Record>,
         autoInstallment: Long,
-        now: Long
+        now: Long,
+        limits: Map<Long, Long> = emptyMap()
     ): Status {
         val period = period(
             now,
-            records.filter { it.kind == Kind.INCOME && it.inCategory(SALARY_CATEGORY) }.map { it.time }
+            records.filter { it.kind == Kind.INCOME && it.inCategory(SALARY_CATEGORY) }.map { it.time },
+            plan.periodStart,
+            plan.periodEnd
         )
         val current = records.filter { it.time in period }
         val incomes = current.filter { it.kind == Kind.INCOME }
         val expenses = current.filter { it.kind == Kind.EXPENSE }
         val debtPaid = current.filter { it.kind == Kind.DEBT_PAYMENT }.sumOf { it.amount }
 
+        val (business, living) = expenses.partition { it.categoryId in plan.businessCategories }
         val otherIncome = incomes.filterNot { it.inCategory(SALARY_CATEGORY) }.sumOf { it.amount }
-        val gojekCost = expenses.filter { it.inCategory(GOJEK_COST_CATEGORY) }.sumOf { it.amount }
-        val irregular = maxOf(0L, otherIncome - gojekCost)
+        val businessCost = business.sumOf { it.amount }
+        val irregular = maxOf(0L, otherIncome - businessCost)
+        // Biaya usaha dipotong dari hasil; hanya kelebihannya yang memakan jatah belanja
+        val costOverflow = maxOf(0L, businessCost - otherIncome)
 
-        // Biaya Gojek dipotong dari hasil; hanya kelebihannya yang memakan jatah belanja
-        val costOverflow = maxOf(0L, gojekCost - otherIncome)
-        val living = expenses.filterNot { it.inCategory(GOJEK_COST_CATEGORY) }
-        val spent = living.sumOf { it.amount } + costOverflow
+        val reserves = plan.requiredCategories.associateWith { limits[it] ?: 0L }.filterValues { it > 0L }
+        val required = reserves.values.sum()
+        fun dailyPart(list: List<Record>): Long {
+            val (fixed, free) = list.partition { it.categoryId in reserves }
+            val overflow = fixed.groupBy { it.categoryId }.entries.sumOf { (id, items) ->
+                maxOf(0L, items.sumOf { it.amount } - (reserves[id] ?: 0L))
+            }
+            return free.sumOf { it.amount } + overflow
+        }
+
         val today = startOfDay(now).timeInMillis
-        val spentToday = living.filter { it.time >= today && it.time < today + DAY_MS }.sumOf { it.amount }
+        val dailySpent = dailyPart(living) + costOverflow
+        val todaySpent = dailyPart(living) - dailyPart(living.filter { it.time < today || it.time >= today + DAY_MS })
 
         val hasPlan = plan.fixedIncome > 0L
         val installment = if (plan.installment > 0L) plan.installment else autoInstallment
@@ -137,8 +185,11 @@ object BudgetMath {
         val free = if (hasPlan) irregular - emergency - debtExtra else 0L
         val budget = base + free
 
-        val todayLeft = (budget - (spent - spentToday)) / maxOf(1, period.daysLeft) - spentToday
-        val over = maxOf(0L, spent - budget)
+        val dailyBudget = maxOf(0L, budget - required)
+        val todayShare = maxOf(0L, dailyBudget - (dailySpent - todaySpent)) / maxOf(1, period.daysLeft)
+        val tomorrowShare =
+            if (period.daysLeft > 1) maxOf(0L, dailyBudget - dailySpent) / (period.daysLeft - 1) else 0L
+        val over = maxOf(0L, dailySpent - dailyBudget)
 
         return Status(
             period = period,
@@ -152,9 +203,13 @@ object BudgetMath {
             debtShare = debtExtra,
             freeShare = free,
             budget = budget,
-            spent = spent,
-            spentToday = spentToday,
-            todayLeft = todayLeft,
+            spent = living.sumOf { it.amount } + costOverflow,
+            required = required,
+            dailyBudget = dailyBudget,
+            dailySpent = dailySpent,
+            todayShare = todayShare,
+            todaySpent = todaySpent,
+            tomorrowShare = tomorrowShare,
             savingsSafe = maxOf(0L, savings - over),
             salaryRecorded = incomes.any { it.inCategory(SALARY_CATEGORY) },
             cashLeft = incomes.sumOf { it.amount } - expenses.sumOf { it.amount } - debtPaid
