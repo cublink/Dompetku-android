@@ -14,12 +14,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,9 +35,9 @@ private val Amber = Color(0xFFF59E0B)
 @Composable
 fun HealthScoreCard(
     transactions: List<TransactionWithDetails>,
-    debtIds: Set<Long>
+    debtIds: Set<Long>,
+    monthOffset: Int
 ) {
-    var monthOffset by remember { mutableIntStateOf(0) }
     val month = Calendar.getInstance().apply {
         set(Calendar.DAY_OF_MONTH, 1)
         add(Calendar.MONTH, monthOffset)
@@ -73,20 +69,15 @@ fun HealthScoreCard(
                 "Skor Kesehatan Keuangan",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { monthOffset-- }) { Text("‹") }
-                Text(SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(month.time))
-                TextButton(onClick = { monthOffset++ }, enabled = monthOffset < 0) { Text("›") }
-            }
+            Text(
+                SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(month.time),
+                style = MaterialTheme.typography.labelMedium
+            )
 
             if (report == null) {
                 Text(
                     "Belum ada pemasukan di bulan ini, jadi skor belum bisa dihitung. " +
-                        "Catat pemasukan atau lihat bulan sebelumnya.",
+                        "Catat pemasukan atau pilih bulan sebelumnya di atas.",
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {

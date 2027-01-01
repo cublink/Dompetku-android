@@ -56,11 +56,23 @@ import com.cublink.dompetku.ui.theme.ExpenseRed
 import com.cublink.dompetku.ui.theme.IncomeGreen
 import com.cublink.dompetku.util.CurrencyFormatter
 import java.util.Calendar
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import com.cublink.dompetku.data.model.AssetType
+import com.cublink.dompetku.util.BalancePrivacy
+import com.cublink.dompetku.util.ReportMath
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 enum class ReportPeriod(val label: String) {
     TODAY("Hari Ini"),
     WEEK("7 Hari"),
-    MONTH("Bulan Ini"),
+    MONTH("Bulanan"),
     ALL("Semua")
 }
 
@@ -82,34 +94,36 @@ fun ReportsScreen(
     onExportCsv: (String, List<TransactionWithDetails>) -> Unit
 ) {
     var period by remember { mutableStateOf(ReportPeriod.MONTH) }
+    var monthOffset by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { BalancePrivacy.load(context) }
 
-    val startMs = remember(period) {
-        val cal = Calendar.getInstance()
-        when (period) {
-            ReportPeriod.TODAY -> {
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.timeInMillis
-            }
-            ReportPeriod.WEEK -> System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
-            ReportPeriod.MONTH -> {
-                cal.set(Calendar.DAY_OF_MONTH, 1)
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.timeInMillis
-            }
-            ReportPeriod.ALL -> 0L
-        }
+    val now = System.currentTimeMillis()
+    val monthRange = ReportMath.monthRange(monthOffset, now)
+    val monthName = monthFormat().format(Date(monthRange.first))
+    val range: LongRange = when (period) {
+        ReportPeriod.TODAY -> Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis..Long.MAX_VALUE
+        ReportPeriod.WEEK -> (now - 7L * 24 * 60 * 60 * 1000)..Long.MAX_VALUE
+        ReportPeriod.MONTH -> monthRange
+        ReportPeriod.ALL -> 0L..Long.MAX_VALUE
     }
+    val periodLabel = if (period == ReportPeriod.MONTH) monthName else period.label
 
-    val filtered = remember(transactions, startMs) {
-        transactions.filter { it.transaction.timestamp >= startMs }
+    // Rentang WEEK bergeser tiap milidetik, jadi kuncinya periode dan bulan, bukan rentangnya
+    val filtered = remember(transactions, period, monthRange.first) {
+        transactions.filter { it.transaction.timestamp in range }
     }
 
     val debtIds = Debt.ids(assets)
     val debtPaid = filtered.filter { Debt.isPayment(it.transaction, debtIds) }.sumOf { it.transaction.amount }
+    val disbursed = filtered
+        .filter { Debt.label(it.transaction, debtIds) == Debt.DISBURSEMENT }
+        .sumOf { it.transaction.amount }
 
     val totalIncome = filtered.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount }
     val totalExpense = filtered.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
@@ -150,84 +164,93 @@ fun ReportsScreen(
             }
         }
 
-        item {
-            HealthScoreCard(transactions, debtIds)
-        }
-
-        if (debtIds.isNotEmpty()) {
+        if (period == ReportPeriod.MONTH) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Bayar hutang · ${period.label}", style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            CurrencyFormatter.formatRupiah(debtPaid),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-                        )
-                        Text("Tidak termasuk angka pengeluaran.", style = MaterialTheme.typography.labelSmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { monthOffset-- }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
+                    Text(monthName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    TextButton(onClick = { monthOffset++ }, enabled = monthOffset < 0) {
+                        Text("›", style = MaterialTheme.typography.titleLarge)
                     }
                 }
             }
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = { onExportPdf(period.label, filtered) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export PDF")
+            ReportCard("Arus Uang · $periodLabel") {
+                val surplus = totalIncome - totalExpense
+                MoneyRow("Pemasukan", CurrencyFormatter.formatRupiah(totalIncome), IncomeGreen)
+                MoneyRow("Pengeluaran", CurrencyFormatter.formatRupiah(totalExpense), ExpenseRed)
+                MoneyRow(
+                    if (surplus >= 0) "Surplus" else "Defisit",
+                    CurrencyFormatter.formatRupiah(surplus),
+                    if (surplus >= 0) IncomeGreen else ExpenseRed,
+                    bold = true
+                )
+                if (debtIds.isNotEmpty()) {
+                    val net = surplus - debtPaid + disbursed
+                    HorizontalDivider()
+                    MoneyRow("Bayar pokok hutang", CurrencyFormatter.formatRupiah(-debtPaid))
+                    MoneyRow("Pencairan pinjaman", CurrencyFormatter.formatRupiah(disbursed))
+                    MoneyRow(
+                        "Sisa uang bersih",
+                        CurrencyFormatter.formatRupiah(net),
+                        if (net >= 0) IncomeGreen else ExpenseRed,
+                        bold = true
+                    )
                 }
-                OutlinedButton(
-                    onClick = { onExportCsv(period.label, filtered) },
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Export CSV")
+                if (period == ReportPeriod.MONTH) {
+                    HorizontalDivider()
+                    MonthComparison(transactions, monthOffset, now)
                 }
             }
         }
 
         item {
-            Card(
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Total Pemasukan", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            CurrencyFormatter.formatRupiah(totalIncome),
-                            fontWeight = FontWeight.Bold,
-                            color = IncomeGreen
-                        )
+            val active = assets.filterNot { it.archived }
+            val owned = active.filter { it.type != AssetType.DEBT }.sumOf { it.balance }
+            val owed = -active.filter { it.type == AssetType.DEBT }.sumOf { it.balance }
+            fun money(value: Long) =
+                if (BalancePrivacy.hidden) "Rp ••••••" else CurrencyFormatter.formatRupiah(value)
+
+            ReportCard("Posisi Kekayaan · saat ini", onClick = { BalancePrivacy.toggle(context) }) {
+                MoneyRow("Aset", money(owned), IncomeGreen)
+                MoneyRow("Hutang", money(owed), ExpenseRed)
+                HorizontalDivider()
+                MoneyRow(
+                    "Kekayaan bersih",
+                    money(owned - owed),
+                    if (owned - owed >= 0) IncomeGreen else ExpenseRed,
+                    bold = true
+                )
+                Text(
+                    if (BalancePrivacy.hidden) "Ketuk untuk menampilkan" else "Ketuk untuk menyembunyikan",
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+        }
+
+        val debts = assets.filter { it.type == AssetType.DEBT && !it.archived }.mapNotNull { asset ->
+            val payments = transactions
+                .filter { Debt.isPayment(it.transaction, debtIds) && it.transaction.toAssetId == asset.id }
+                .map { it.transaction.timestamp to it.transaction.amount }
+            val progress = ReportMath.debtProgress(asset.balance, payments, now)
+            if (progress.remaining == 0L && progress.paid == 0L) null else asset to progress
+        }
+        if (debts.isNotEmpty()) {
+            item {
+                ReportCard("Progres Lunas Hutang") {
+                    debts.forEach { (asset, progress) ->
+                        DebtProgressRow(asset.name, progress)
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Total Pengeluaran", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            CurrencyFormatter.formatRupiah(totalExpense),
-                            fontWeight = FontWeight.Bold,
-                            color = ExpenseRed
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Selisih Bersih", fontWeight = FontWeight.SemiBold)
-                        val net = totalIncome - totalExpense
-                        Text(
-                            CurrencyFormatter.formatRupiah(net),
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (net >= 0) IncomeGreen else ExpenseRed
-                        )
-                    }
+                    Text(
+                        "Dihitung dari pembayaran yang tercatat di aplikasi.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }
@@ -323,6 +346,156 @@ fun ReportsScreen(
                     }
                 }
             }
+        }
+
+        item {
+            HealthScoreCard(transactions, debtIds, if (period == ReportPeriod.MONTH) monthOffset else 0)
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = { onExportPdf(periodLabel, filtered) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export PDF")
+                }
+                OutlinedButton(
+                    onClick = { onExportCsv(periodLabel, filtered) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export CSV")
+                }
+            }
+        }
+    }
+}
+
+private fun monthFormat() = SimpleDateFormat("MMMM yyyy", Locale("id", "ID"))
+
+@Composable
+private fun ReportCard(title: String, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun MoneyRow(label: String, value: String, color: Color = Color.Unspecified, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(
+            label,
+            color = if (bold) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (bold) FontWeight.SemiBold else null
+        )
+        Text(value, color = color, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun MonthComparison(transactions: List<TransactionWithDetails>, monthOffset: Int, now: Long) {
+    val (currentRange, previousRange) = ReportMath.compareRanges(monthOffset, now)
+    fun expensesIn(range: LongRange) = transactions.filter {
+        it.transaction.type == TransactionType.EXPENSE && it.transaction.timestamp in range
+    }
+    val current = expensesIn(currentRange)
+    val previous = expensesIn(previousRange)
+    val currentTotal = current.sumOf { it.transaction.amount }
+    val previousTotal = previous.sumOf { it.transaction.amount }
+    val until = if (monthOffset == 0) {
+        " (s.d. tanggal ${Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.DAY_OF_MONTH)})"
+    } else ""
+
+    Text(
+        "Dibanding ${monthFormat().format(Date(previousRange.first))}$until",
+        style = MaterialTheme.typography.labelMedium
+    )
+    if (previousTotal == 0L) {
+        Text(
+            "Belum ada pengeluaran di periode pembanding.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        return
+    }
+
+    val diff = currentTotal - previousTotal
+    val percent = Math.round(kotlin.math.abs(diff) * 100.0 / previousTotal)
+    Text(
+        when {
+            diff > 0 -> "Pengeluaran naik $percent% (+${CurrencyFormatter.formatRupiah(diff)})"
+            diff < 0 -> "Pengeluaran turun $percent% (${CurrencyFormatter.formatRupiah(diff)})"
+            else -> "Pengeluaran sama persis"
+        },
+        color = if (diff > 0) ExpenseRed else IncomeGreen,
+        fontWeight = FontWeight.Bold
+    )
+
+    fun byCategory(list: List<TransactionWithDetails>) = list
+        .groupBy { it.category?.name ?: "Lainnya" }
+        .mapValues { (_, items) -> items.sumOf { it.transaction.amount } }
+    val before = byCategory(previous)
+    val rise = byCategory(current)
+        .mapValues { (name, amount) -> amount - (before[name] ?: 0L) }
+        .maxByOrNull { it.value }
+    if (rise != null && rise.value > 0L) {
+        Text(
+            "Kenaikan terbesar: ${rise.key} (+${CurrencyFormatter.formatRupiah(rise.value)})",
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+@Composable
+private fun DebtProgressRow(name: String, progress: ReportMath.DebtProgress) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(name, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (progress.remaining == 0L) "Lunas" else "${progress.percent}%",
+                fontWeight = FontWeight.Bold,
+                color = IncomeGreen
+            )
+        }
+        LinearProgressIndicator(
+            progress = { if (progress.remaining == 0L) 1f else progress.percent / 100f },
+            color = IncomeGreen,
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
+        )
+        Text(
+            "Terbayar ${CurrencyFormatter.formatRupiah(progress.paid)} · " +
+                "sisa ${CurrencyFormatter.formatRupiah(progress.remaining)}",
+            style = MaterialTheme.typography.bodySmall
+        )
+        if (progress.remaining > 0L) {
+            val estimate = when {
+                progress.paid == 0L -> "Belum ada pembayaran, perkiraan lunas belum bisa dihitung."
+                progress.payoffAt == null -> "Dengan laju sekarang, lunasnya masih lebih dari 50 tahun."
+                else -> "Rata-rata ${CurrencyFormatter.formatRupiah(progress.averagePerMonth)}/bulan · " +
+                    "perkiraan lunas ${monthFormat().format(Date(progress.payoffAt))}"
+            }
+            Text(estimate, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
