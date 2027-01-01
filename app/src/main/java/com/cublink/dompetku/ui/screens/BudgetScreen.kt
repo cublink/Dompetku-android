@@ -25,6 +25,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.style.TextAlign
+import com.cublink.dompetku.ui.components.ScreenTitle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -104,23 +106,18 @@ fun BudgetScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBg),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 100.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Text(
-                text = "ANGGARAN",
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
-                    color = PureWhite
-                )
-            )
+            ScreenTitle("Anggaran")
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "Atur batas pengeluaran bulanan total maupun per kategori.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MutedText
+                color = MutedText,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
         }
 

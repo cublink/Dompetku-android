@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.ui.components.ScreenTitle
 import com.cublink.dompetku.util.Debt
 import com.cublink.dompetku.data.local.entity.AssetEntity
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -145,16 +146,16 @@ fun ReportsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 100.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text(
-                "Laporan Keuangan",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
-            )
+            ScreenTitle("Laporan Keuangan")
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
                 ReportPeriod.entries.forEach { p ->
                     FilterChip(
                         selected = period == p,

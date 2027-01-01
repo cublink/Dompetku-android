@@ -249,24 +249,9 @@ fun TransactionSheet(
     fun applyParsedResults(list: List<ParsedTransactionResult>, txSource: TransactionSource, photo: String?) {
         fun timeFor(res: ParsedTransactionResult) =
             res.dateMs?.let { DateHint.withDate(timestampMs, it) } ?: timestampMs
-        if (txType == TransactionType.TRANSFER && list.size == 1) {
-            list.firstOrNull()?.let { res ->
-                if (res.amount > 0L) amountStr = res.amount.toString()
-                if (res.note.isNotBlank()) note = res.note
-                timestampMs = timeFor(res)
-                source = txSource
-                receiptUri = photo?.let { Uri.parse(it) }
-                if (res.type == TransactionType.TRANSFER) {
-                    val (from, to) = transferRouteFor(res)
-                    selectedAssetId = from
-                    pickedToId = to
-                }
-                onMessage("Terisi, cek aset asal dan tujuan")
-            }
-            return
-        }
         val single = list.singleOrNull()
         if (single != null && drafts.isEmpty()) {
+            // Tab mengikuti isi ucapan/foto, apa pun tab yang sedang terbuka
             txType = single.type
             if (single.amount > 0L) amountStr = single.amount.toString()
             if (single.note.isNotBlank()) note = single.note

@@ -3,6 +3,8 @@ package com.cublink.dompetku.service
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
 import com.cublink.dompetku.data.model.TransactionType
@@ -66,10 +68,13 @@ class AiParserService(private val context: Context) {
         apiKey: String,
         model: String,
         availableCategories: List<String>,
-        availableAssets: List<String>
+        availableAssets: List<String>,
+        onTransferTab: Boolean = false
     ): Result<List<ParsedTransactionResult>> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) {
-            return@withContext Result.success(parseOfflineList(input, availableCategories, availableAssets))
+            return@withContext Result.success(
+                parseOfflineList(input, availableCategories, availableAssets, onTransferTab)
+            )
         }
 
         try {
@@ -77,6 +82,10 @@ class AiParserService(private val context: Context) {
                 appendLine("Ekstrak SEMUA transaksi keuangan Rupiah dari teks berikut (bisa lebih dari satu):")
                 appendLine("\"$input\"")
                 appendLine(itemRules(availableCategories, availableAssets))
+                appendLine("Jenis ditentukan dari isi kalimat: beli/bayar/jajan = EXPENSE, gaji/terima = INCOME.")
+                if (onTransferTab) {
+                    appendLine("Pengguna sedang di menu Transfer: pakai TRANSFER kalau kalimatnya tidak menyebut belanja atau pemasukan.")
+                }
                 val today = LocalDate.now()
                 appendLine("Hari ini ${today} (${today.dayOfWeek}).")
                 appendLine(
@@ -92,7 +101,7 @@ class AiParserService(private val context: Context) {
             Result.success(refinePrices(apiKey, model, dated))
         } catch (e: Exception) {
             // Fallback ke parser lokal jika API gagal / kuota habis
-            Result.success(parseOfflineList(input, availableCategories, availableAssets))
+            Result.success(parseOfflineList(input, availableCategories, availableAssets, onTransferTab))
         }
     }
 
@@ -115,14 +124,28 @@ class AiParserService(private val context: Context) {
                 ?: return@withContext Result.failure(IllegalArgumentException("Gagal membaca file gambar."))
 
             val prompt = buildString {
-                appendLine("Foto ini berisi struk belanja Indonesia ATAU produk yang dibeli.")
-                appendLine("- Jika struk: hasilkan SATU item berisi total bayar, note = nama toko dan ringkasan barang, estimated=false.")
+                appendLine("Foto ini berisi struk/nota belanja Indonesia ATAU produk yang dibeli.")
+                appendLine("- Jika struk: hasilkan SATU item, type=EXPENSE, estimated=false.")
+                appendLine("  amount = TOTAL AKHIR yang dibayar (setelah diskon dan pajak). JANGAN pakai subtotal,")
+                appendLine("  uang tunai yang diserahkan, kembalian, DPP, poin, atau saldo kartu.")
+                appendLine("  Kalau total tidak terbaca, isi amount 0. Jangan mengarang angka.")
+                appendLine("  note = nama barang yang dibeli saja, dirapikan dari singkatan, maksimal 3 lalu \"+N lainnya\".")
+                appendLine("  JANGAN masukkan ke note: nama PT/perusahaan penerbit struk, bank atau penerbit kartu, mesin EDC,")
+                appendLine("  alamat, telepon, NPWP, nama kasir, nomor struk, promo, atau ucapan terima kasih.")
+                appendLine("  Hanya jika tidak ada nama barang yang terbaca (mis. slip EDC), note = nama toko yang singkat.")
+                appendLine("  asset = aset tunai kalau dibayar TUNAI, selain itu kosong.")
+                appendLine("  date = tanggal transaksi di struk (format Indonesia: hari/bulan/tahun) sebagai \"YYYY-MM-DD\",")
+                appendLine("  atau kosong kalau tidak jelas.")
                 appendLine("- Jika produk: satu item per jenis produk, note = merek, nama, ukuran dan jumlahnya,")
                 appendLine("  amount = perkiraan harga eceran di Indonesia dikali jumlah, estimated=true.")
                 appendLine("  Jika label harga terlihat di foto, pakai harga itu dan estimated=false.")
                 appendLine(itemRules(availableCategories, availableAssets))
             }
+            // Tanggal struk yang tidak masuk akal (salah baca) diabaikan
+            val now = System.currentTimeMillis()
+            val sane = (now - TimeUnit.DAYS.toMillis(366))..(now + TimeUnit.DAYS.toMillis(1))
             val items = askForItems(apiKey, model, prompt, base64Image, "Foto belanja")
+                .map { item -> item.copy(dateMs = item.dateMs?.takeIf { it in sane }) }
             Result.success(refinePrices(apiKey, model, items))
         } catch (e: Exception) {
             Result.failure(e)
@@ -247,25 +270,27 @@ class AiParserService(private val context: Context) {
     private fun parseOfflineList(
         input: String,
         availableCategories: List<String>,
-        availableAssets: List<String>
+        availableAssets: List<String>,
+        onTransferTab: Boolean
     ): List<ParsedTransactionResult> {
         val pieces = input.split(Regex("""\n|;|,\s+""")).map { it.trim() }.filter { it.isNotEmpty() }
         // Tanggal yang disebut berlaku juga untuk potongan berikutnya sampai ada tanggal lain
         var lastDate: Long? = null
         val items = pieces.map { piece ->
-            val item = parseOffline(piece, availableCategories, availableAssets)
+            val item = parseOffline(piece, availableCategories, availableAssets, onTransferTab)
             lastDate = item.dateMs ?: lastDate
             item.copy(dateMs = lastDate)
         }
         // Kalau ada potongan tanpa nominal, anggap seluruh teks satu transaksi
         return if (items.size > 1 && items.all { it.amount > 0L }) items
-        else listOf(parseOffline(input, availableCategories, availableAssets))
+        else listOf(parseOffline(input, availableCategories, availableAssets, onTransferTab))
     }
 
     fun parseOffline(
         input: String,
         availableCategories: List<String>,
-        availableAssets: List<String>
+        availableAssets: List<String>,
+        onTransferTab: Boolean = false
     ): ParsedTransactionResult {
         val lower = input.lowercase()
         val isIncome = listOf("gaji", "bonus", "masuk", "pemasukan", "terima", "dapat", "thr", "dividen")
@@ -275,7 +300,7 @@ class AiParserService(private val context: Context) {
         val amount = extractRupiahAmount(lower)
         val dateMs = DateHint.detect(input)?.let { DateHint.toMillis(it) }
 
-        AiMemory.detectTransfer(input, availableAssets)?.let { (from, to) ->
+        AiMemory.detectTransfer(input, availableAssets, onTransferTab)?.let { (from, to) ->
             return ParsedTransactionResult(
                 type = TransactionType.TRANSFER,
                 amount = amount,
@@ -351,21 +376,39 @@ class AiParserService(private val context: Context) {
     }
 
     private fun encodeImageToBase64(uri: Uri): String? {
-        val inputStream = context.contentResolver.openInputStream(uri) ?: return null
-        val original = inputStream.use { BitmapFactory.decodeStream(it) } ?: return null
-        val maxDim = 1024
+        // Struk itu panjang: sisi terpanjang dibuat besar supaya tulisan kecil tetap terbaca
+        val maxDim = 2048
+        fun open() = context.contentResolver.openInputStream(uri)
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open()?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxDim) sample *= 2
+
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val original = open()?.use { BitmapFactory.decodeStream(it, null, options) } ?: return null
+
+        // Foto kamera sering tersimpan miring; putar sesuai info EXIF
+        val degrees = runCatching {
+            open()?.use {
+                when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            }
+        }.getOrNull() ?: 0f
+
         val scale = minOf(1f, maxDim.toFloat() / maxOf(original.width, original.height))
-        val resized = if (scale < 1f) {
-            Bitmap.createScaledBitmap(
-                original,
-                (original.width * scale).toInt(),
-                (original.height * scale).toInt(),
-                true
-            )
-        } else original
+        val matrix = Matrix().apply {
+            postScale(scale, scale)
+            postRotate(degrees)
+        }
+        val result = Bitmap.createBitmap(original, 0, 0, original.width, original.height, matrix, true)
 
         val out = ByteArrayOutputStream()
-        resized.compress(Bitmap.CompressFormat.JPEG, 82, out)
+        result.compress(Bitmap.CompressFormat.JPEG, 90, out)
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 }

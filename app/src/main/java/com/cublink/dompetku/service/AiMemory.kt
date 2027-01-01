@@ -50,8 +50,18 @@ object AiMemory {
     private fun assetIn(text: String, assets: List<String>): String? =
         assets.firstOrNull { asset -> aliases(asset).any { Regex("\\b${Regex.escape(it)}\\b").containsMatchIn(text) } }
 
-    /** Mengenali pindah uang antar aset sendiri. Hasil: (asal atau "", tujuan). */
-    fun detectTransfer(input: String, assets: List<String>): Pair<String, String>? {
+    private val spending = Regex("\\b(beli|bayar|jajan|belanja|makan|minum|gaji|bonus|terima|dapat)\\b")
+    private val bareAmountWords = Regex("\\b(rp|rb|ribu|jt|juta|ratus|k|sebesar|sejumlah)\\b")
+
+    /** Ucapan yang isinya cuma nominal, mis. "50 ribu": jenis transaksinya tidak bisa ditebak. */
+    fun isBareAmount(input: String): Boolean =
+        input.lowercase().replace(bareAmountWords, " ").none { it.isLetter() }
+
+    /**
+     * Mengenali pindah uang antar aset sendiri. Hasil: (asal atau "", tujuan).
+     * [onTransferTab] = pengguna sedang di tab Transfer, jadi "50rb ke cash" sudah cukup.
+     */
+    fun detectTransfer(input: String, assets: List<String>, onTransferTab: Boolean = false): Pair<String, String>? {
         val lower = input.lowercase().trim()
         val cash = assetIn("cash", assets)
         val bank = assetIn("tabungan", assets)
@@ -59,12 +69,18 @@ object AiMemory {
             if (Regex("\\btarik (tunai|uang)\\b").containsMatchIn(lower)) return bank to cash
             if (Regex("\\bsetor tunai\\b").containsMatchIn(lower)) return cash to bank
         }
-        val verb = Regex("^(pindah|pindahkan|pindahin|transfer|tf)\\b").find(lower) ?: return null
         if (" ke " !in lower) return null
         val to = assetIn(lower.substringAfter(" ke "), assets) ?: return null
         val from = assetIn(lower.substringBefore(" ke "), assets)
-        // "transfer ke bank ..." tanpa asal bisa berarti kirim ke orang lain
-        if (from == null && !verb.value.startsWith("pindah")) return null
-        return (from ?: "") to to
+        val verb = Regex("\\b(pindah|pindahkan|pindahin|transfer|tf|kirim)\\b").find(lower)?.value
+        return when {
+            // "bayar ... pakai cash ke warung" adalah belanja, bukan pindah uang
+            spending.containsMatchIn(lower) -> null
+            // Dua aset sendiri disebut: pasti pindah uang
+            from != null && from != to -> from to to
+            // "transfer ke bank ..." tanpa asal bisa berarti kirim ke orang lain
+            onTransferTab || verb?.startsWith("pindah") == true -> "" to to
+            else -> null
+        }
     }
 }

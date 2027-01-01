@@ -343,13 +343,19 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
             val s = settings.value
             val catNames = categories.value.map { it.name }.distinct()
             val assetNames = assets.value.filterNot { it.archived }.map { it.name }
-            applyMemory(aiService.parseTextOrVoice(
+            val results = aiService.parseTextOrVoice(
                 input = input,
                 apiKey = s.geminiApiKey,
                 model = s.selectedAiModel,
                 availableCategories = catNames,
-                availableAssets = assetNames
-            ).getOrThrow())
+                availableAssets = assetNames,
+                onTransferTab = typeHint == TransactionType.TRANSFER
+            ).getOrThrow()
+            // Ucapan cuma nominal: tetap di tab yang sedang dibuka
+            val typed = if (AiMemory.isBareAmount(input)) {
+                results.map { it.copy(type = typeHint, note = "") }
+            } else results
+            applyMemory(typed)
         } finally {
             _isBusy.value = false
         }
