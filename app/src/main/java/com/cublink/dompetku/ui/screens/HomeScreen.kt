@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.util.BudgetData
 import com.cublink.dompetku.util.Debt
 import com.cublink.dompetku.util.BalancePrivacy
 import android.app.DatePickerDialog
@@ -253,11 +254,9 @@ fun HomeScreen(
     }
 
     val netMonth = displayIncome - displayExpense
-    val monthExpenseForBudget = transactions
-        .filter { it.transaction.timestamp >= monthStart && it.transaction.type == TransactionType.EXPENSE }
-        .sumOf { it.transaction.amount }
-
-    val monthlyBudget = settings.monthlyBudget
+    val budgetStatus = BudgetData.status(settings.budgetPlan, settings.monthlyBudget, assets, transactions)
+    val monthExpenseForBudget = budgetStatus.spent
+    val monthlyBudget = budgetStatus.budget
     val budgetRemaining = (monthlyBudget - monthExpenseForBudget).coerceAtLeast(0L)
     val budgetProgressTarget = if (monthlyBudget > 0L) {
         (monthExpenseForBudget.toFloat() / monthlyBudget.toFloat()).coerceIn(0f, 1f)
@@ -486,7 +485,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "ANGGARAN BULANAN",
+                        text = "ANGGARAN PERIODE GAJI",
                         fontSize = 12.sp,
                         letterSpacing = 1.2.sp,
                         color = MutedText

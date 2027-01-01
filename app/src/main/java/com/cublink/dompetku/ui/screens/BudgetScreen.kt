@@ -57,37 +57,40 @@ import com.cublink.dompetku.ui.theme.MutedText
 import com.cublink.dompetku.ui.theme.ObsidianBg
 import com.cublink.dompetku.ui.theme.PureWhite
 import com.cublink.dompetku.util.CurrencyFormatter
-import java.util.Calendar
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.cublink.dompetku.data.local.entity.AssetEntity
+import com.cublink.dompetku.util.BudgetData
+import com.cublink.dompetku.util.BudgetPlan
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun BudgetScreen(
     monthlyBudget: Long,
+    plan: BudgetPlan,
+    assets: List<AssetEntity>,
     categories: List<CategoryEntity>,
     transactions: List<TransactionWithDetails>,
     onSaveBudget: (Long) -> Unit,
+    onSavePlan: (BudgetPlan) -> Unit,
     onSaveCategoryBudget: (Long, Long) -> Unit
 ) {
-    val monthStart = remember {
-        Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-        }.timeInMillis
+    val status = BudgetData.status(plan, monthlyBudget, assets, transactions)
+    val period = status.period
+    val monthExpenses = transactions.filter {
+        it.transaction.timestamp in period && it.transaction.type == TransactionType.EXPENSE
     }
-
-    val monthExpenses = remember(transactions, monthStart) {
-        transactions.filter { it.transaction.timestamp >= monthStart && it.transaction.type == TransactionType.EXPENSE }
-    }
-    val spentThisMonth = monthExpenses.sumOf { it.transaction.amount }
+    var editingPlan by remember { mutableStateOf(false) }
 
     val expenseCategories = remember(categories) {
         categories.filter { it.type == TransactionType.EXPENSE }
     }
 
-    val remaining = (monthlyBudget - spentThisMonth).coerceAtLeast(0L)
-    val isOver = monthlyBudget > 0L && spentThisMonth > monthlyBudget
-    val targetRatio = if (monthlyBudget > 0L) (spentThisMonth.toFloat() / monthlyBudget.toFloat()).coerceIn(0f, 1f) else 0f
+    val isOver = status.budget > 0L && status.spent > status.budget
+    val targetRatio =
+        if (status.budget > 0L) (status.spent.toFloat() / status.budget.toFloat()).coerceIn(0f, 1f) else 0f
 
     val animatedProgress by animateFloatAsState(
         targetValue = targetRatio,
@@ -118,80 +121,117 @@ fun BudgetScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Atur batas pengeluaran bulanan total maupun per kategori.",
+                text = "Periode gaji ${shortDate(period.start)} – ${shortDate(period.end - 1)} · " +
+                    "hari ke-${period.dayNumber} dari ${period.totalDays}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MutedText
             )
         }
 
         item {
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
-                border = BorderStroke(1.dp, CardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "ANGGARAN BULANAN TOTAL",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                letterSpacing = 1.sp,
-                                color = MutedText
-                            )
-                        )
-                        Text(
-                            text = if (isOver) "Melebihi Batas" else "Sisa: ${CurrencyFormatter.formatRupiah(remaining)}",
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isOver) Color(0xFFEF4444) else PureWhite
-                            )
-                        )
+            PlanCard("HARI INI MASIH BOLEH") {
+                if (status.budget <= 0L && !status.hasPlan) {
+                    Text("Buat rencana dulu supaya jatah harianmu bisa dihitung.", color = PureWhite)
+                } else {
+                    Text(
+                        rupiah(status.todayLeft),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = if (status.todayLeft < 0L) Warning else PureWhite
+                    )
+                    val (message, color) = when {
+                        isOver -> "Jatah periode ini sudah habis" to Warning
+                        status.tooFast -> "Terlalu cepat, rem dulu belanjanya" to Caution
+                        else -> "Aman, sesuai laju" to Safe
                     }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(CardBorder)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(animatedProgress)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (isOver) Color(0xFFEF4444) else PureWhite)
-                        )
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Terpakai: ${CurrencyFormatter.formatRupiah(spentThisMonth)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = PureWhite
-                        )
-                        Text(
-                            text = "dari ${CurrencyFormatter.formatRupiah(monthlyBudget)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MutedText
-                        )
-                    }
+                    Text(message, color = color, fontWeight = FontWeight.SemiBold)
+                    Bar(animatedProgress, if (isOver) Warning else PureWhite)
+                    AmountRow("Terpakai", rupiah(status.spent))
+                    AmountRow("Sisa jatah", rupiah(status.remaining))
+                    AmountRow("Jatah periode ini", rupiah(status.budget))
                 }
             }
         }
 
+        item {
+            PlanCard("RENCANA BULANAN") {
+                if (status.hasPlan) {
+                    AmountRow("Pendapatan tetap", rupiah(plan.fixedIncome))
+                    AmountRow("Cicilan hutang", rupiah(-status.installment))
+                    AmountRow("Target tabungan (${plan.savingsPercent}%)", rupiah(-status.savingsTarget))
+                    if (status.freeShare > 0L) {
+                        AmountRow("Bagian bebas pendapatan tidak tetap", rupiah(status.freeShare))
+                    }
+                    AmountRow("Jatah belanja", rupiah(status.budget), bold = true)
+                    if (status.shortfall > 0L) {
+                        Text(
+                            "Pendapatan tetap kurang ${rupiah(status.shortfall)} untuk cicilan dan " +
+                                "tabungan. Turunkan target tabungan atau sertakan pendapatan lain.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Warning
+                        )
+                    }
+                } else {
+                    Text(
+                        "Isi pendapatan tetap. Cicilan dan target tabungan disisihkan dulu, " +
+                            "sisanya jadi jatah belanja.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedText
+                    )
+                }
+                Button(
+                    onClick = { editingPlan = true },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = ObsidianBg),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (status.hasPlan) "Ubah Rencana" else "Buat Rencana", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        if (status.hasPlan) {
+            item {
+                PlanCard("TARGET TABUNGAN") {
+                    AmountRow("Masih aman", "${rupiah(status.savingsSafe)} dari ${rupiah(status.savingsTarget)}", bold = true)
+                    Bar(
+                        if (status.savingsTarget > 0L) status.savingsSafe.toFloat() / status.savingsTarget else 0f,
+                        Safe
+                    )
+                    Text(
+                        "Target berkurang kalau belanja melewati jatah.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedText
+                    )
+                    if (status.salaryRecorded) {
+                        AmountRow("Sisa uang tercatat periode ini", rupiah(status.cashLeft))
+                    } else {
+                        Text(
+                            "Gaji periode ini belum dicatat (kategori Gaji).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Caution
+                        )
+                    }
+                }
+            }
+
+            item {
+                PlanCard("PENDAPATAN TIDAK TETAP") {
+                    AmountRow("Bersih periode ini", rupiah(status.irregular), bold = true)
+                    AmountRow("Dana darurat (${plan.emergencyPercent}%)", rupiah(status.emergencyShare))
+                    AmountRow("Tambahan bayar hutang (${plan.debtPercent}%)", rupiah(status.debtShare))
+                    AmountRow(
+                        "Bebas dipakai (${100 - plan.emergencyPercent - plan.debtPercent}%)",
+                        rupiah(status.freeShare)
+                    )
+                    Text(
+                        "Bonus, fee, Gojek, dan pemasukan selain Gaji, dikurangi Operasional Gojek. " +
+                            "Ini saran pembagian; uangnya tetap kamu pindahkan sendiri.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MutedText
+                    )
+                }
+            }
+        } else {
         item {
             Card(
                 shape = RoundedCornerShape(12.dp),
@@ -249,6 +289,7 @@ fun BudgetScreen(
                     }
                 }
             }
+        }
         }
 
         item {
@@ -343,6 +384,18 @@ fun BudgetScreen(
         }
     }
 
+    if (editingPlan) {
+        PlanDialog(
+            plan = plan,
+            autoInstallment = BudgetData.autoInstallment(assets, transactions),
+            onDismiss = { editingPlan = false },
+            onSave = {
+                onSavePlan(it)
+                editingPlan = false
+            }
+        )
+    }
+
     editingCategory?.let { cat ->
         var catBudgetStr by remember(cat.id) {
             mutableStateOf(if (cat.monthlyBudget > 0L) cat.monthlyBudget.toString() else "")
@@ -375,4 +428,145 @@ fun BudgetScreen(
             }
         )
     }
+}
+
+private val Warning = Color(0xFFEF4444)
+private val Caution = Color(0xFFF59E0B)
+private val Safe = Color(0xFF10B981)
+
+private fun rupiah(value: Long) = CurrencyFormatter.formatRupiah(value)
+
+private fun shortDate(time: Long) = SimpleDateFormat("d MMM", Locale("id", "ID")).format(Date(time))
+
+@Composable
+private fun PlanCard(title: String, content: @Composable () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = CharcoalSurface),
+        border = BorderStroke(1.dp, CardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp, color = MutedText)
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun AmountRow(label: String, value: String, bold: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (bold) PureWhite else MutedText
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = PureWhite
+        )
+    }
+}
+
+@Composable
+private fun Bar(fraction: Float, color: Color) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(CardBorder)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .fillMaxHeight()
+                .background(color)
+        )
+    }
+}
+
+@Composable
+private fun PlanDialog(
+    plan: BudgetPlan,
+    autoInstallment: Long,
+    onDismiss: () -> Unit,
+    onSave: (BudgetPlan) -> Unit
+) {
+    fun initial(value: Long) = if (value > 0L) value.toString() else ""
+    var income by remember { mutableStateOf(initial(plan.fixedIncome)) }
+    var savings by remember { mutableStateOf(plan.savingsPercent.toString()) }
+    var installment by remember { mutableStateOf(initial(plan.installment)) }
+    var emergency by remember { mutableStateOf(plan.emergencyPercent.toString()) }
+    var debt by remember { mutableStateOf(plan.debtPercent.toString()) }
+
+    val savingsValue = savings.toIntOrNull() ?: 0
+    val emergencyValue = emergency.toIntOrNull() ?: 0
+    val debtValue = debt.toIntOrNull() ?: 0
+    val valid = savingsValue <= 100 && emergencyValue + debtValue <= 100
+
+    @Composable
+    fun NumberField(value: String, label: String, onChange: (String) -> Unit) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { onChange(it.filter { ch -> ch.isDigit() }.take(12)) },
+            label = { Text(label) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rencana Bulanan") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NumberField(income, "Pendapatan tetap per bulan (Rp)") { income = it }
+                NumberField(savings, "Target tabungan (%)") { savings = it }
+                NumberField(installment, "Cicilan per bulan (Rp)") { installment = it }
+                Text(
+                    "Kosongkan cicilan untuk otomatis: ${rupiah(autoInstallment)}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text("Pembagian pendapatan tidak tetap", fontWeight = FontWeight.SemiBold)
+                NumberField(emergency, "Dana darurat (%)") { emergency = it }
+                NumberField(debt, "Tambahan bayar hutang (%)") { debt = it }
+                Text(
+                    if (valid) "Sisanya bebas dipakai: ${100 - emergencyValue - debtValue}%"
+                    else "Persentase melebihi 100%.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (valid) Color.Unspecified else Warning
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = valid,
+                onClick = {
+                    onSave(
+                        BudgetPlan(
+                            fixedIncome = income.toLongOrNull() ?: 0L,
+                            savingsPercent = savingsValue,
+                            installment = installment.toLongOrNull() ?: 0L,
+                            emergencyPercent = emergencyValue,
+                            debtPercent = debtValue
+                        )
+                    )
+                }
+            ) {
+                Text("Simpan")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+    )
 }

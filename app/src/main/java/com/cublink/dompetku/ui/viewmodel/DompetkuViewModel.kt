@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.viewmodel
 
+import com.cublink.dompetku.util.BudgetPlan
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -73,7 +74,8 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
-                    val data = repo.snapshot(settingsStore.settingsFlow.first().monthlyBudget)
+                    val current = settingsStore.settingsFlow.first()
+                    val data = repo.snapshot(current.monthlyBudget).copy(plan = current.budgetPlan)
                     val out = app.contentResolver.openOutputStream(uri, "wt") ?: error("File tidak bisa ditulis")
                     out.bufferedWriter().use { it.write(BackupCodec.encode(data)) }
                     data.transactions.size
@@ -91,6 +93,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
                     val data = BackupCodec.decode(input.bufferedReader().use { it.readText() })
                     repo.restore(data)
                     settingsStore.saveMonthlyBudget(data.monthlyBudget)
+                    data.plan?.let { settingsStore.saveBudgetPlan(it) }
                     data.transactions.size
                 }
             }.onSuccess { emitMessage("Data dipulihkan ($it transaksi)") }
@@ -417,6 +420,13 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             settingsStore.saveMonthlyBudget(amount)
             emitMessage("Anggaran bulanan diperbarui")
+        }
+    }
+
+    fun saveBudgetPlan(plan: BudgetPlan) {
+        viewModelScope.launch {
+            settingsStore.saveBudgetPlan(plan)
+            emitMessage("Rencana bulanan disimpan")
         }
     }
 

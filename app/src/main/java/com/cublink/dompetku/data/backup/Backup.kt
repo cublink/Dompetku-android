@@ -6,6 +6,7 @@ import com.cublink.dompetku.data.local.entity.TransactionEntity
 import com.cublink.dompetku.data.model.AssetType
 import com.cublink.dompetku.data.model.TransactionSource
 import com.cublink.dompetku.data.model.TransactionType
+import com.cublink.dompetku.util.BudgetPlan
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,7 +14,9 @@ data class BackupData(
     val assets: List<AssetEntity>,
     val categories: List<CategoryEntity>,
     val transactions: List<TransactionEntity>,
-    val monthlyBudget: Long
+    val monthlyBudget: Long,
+    /** null pada cadangan lama, supaya rencana yang ada tidak tertimpa. */
+    val plan: BudgetPlan? = null
 )
 
 /** Format file cadangan (JSON). Foto struk dan API key sengaja tidak ikut. */
@@ -25,6 +28,17 @@ object BackupCodec {
         .put("app", APP)
         .put("version", VERSION)
         .put("monthlyBudget", data.monthlyBudget)
+        .apply {
+            data.plan?.let {
+                put(
+                    "plan",
+                    JSONObject()
+                        .put("fixedIncome", it.fixedIncome).put("savingsPercent", it.savingsPercent)
+                        .put("installment", it.installment).put("emergencyPercent", it.emergencyPercent)
+                        .put("debtPercent", it.debtPercent)
+                )
+            }
+        }
         .put("assets", JSONArray(data.assets.map {
             JSONObject()
                 .put("id", it.id).put("name", it.name).put("type", it.type.name)
@@ -99,6 +113,16 @@ object BackupCodec {
         val assetIds = assets.map { it.id }.toSet()
         require(assets.isNotEmpty() && transactions.all { it.assetId in assetIds }) { "File cadangan tidak lengkap" }
 
-        return BackupData(assets, categories, transactions, root.getLong("monthlyBudget"))
+        val plan = root.optJSONObject("plan")?.let {
+            BudgetPlan(
+                fixedIncome = it.getLong("fixedIncome"),
+                savingsPercent = it.getInt("savingsPercent"),
+                installment = it.getLong("installment"),
+                emergencyPercent = it.getInt("emergencyPercent"),
+                debtPercent = it.getInt("debtPercent")
+            )
+        }
+
+        return BackupData(assets, categories, transactions, root.getLong("monthlyBudget"), plan)
     }
 }

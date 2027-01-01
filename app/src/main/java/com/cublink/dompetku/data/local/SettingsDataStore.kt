@@ -1,5 +1,6 @@
 package com.cublink.dompetku.data.local
 
+import com.cublink.dompetku.util.BudgetPlan
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -26,6 +27,7 @@ data class UserSettings(
     val alarmHour: Int = 20,
     val alarmMinute: Int = 0,
     val monthlyBudget: Long = 0L,
+    val budgetPlan: BudgetPlan = BudgetPlan(),
     val googleWebClientId: String = "",
     val lightTheme: Boolean = false,
     val logoEmoji: String = "",
@@ -56,6 +58,11 @@ class SettingsDataStore(private val context: Context) {
         val ALARM_HOUR = intPreferencesKey("alarm_hour")
         val ALARM_MINUTE = intPreferencesKey("alarm_minute")
         val MONTHLY_BUDGET = longPreferencesKey("monthly_budget")
+        val PLAN_INCOME = longPreferencesKey("plan_income")
+        val PLAN_SAVINGS = intPreferencesKey("plan_savings_percent")
+        val PLAN_INSTALLMENT = longPreferencesKey("plan_installment")
+        val PLAN_EMERGENCY = intPreferencesKey("plan_emergency_percent")
+        val PLAN_DEBT = intPreferencesKey("plan_debt_percent")
         val GOOGLE_WEB_CLIENT_ID = stringPreferencesKey("google_web_client_id")
         val LIGHT_THEME = booleanPreferencesKey("light_theme")
         val LOGO_EMOJI = stringPreferencesKey("logo_emoji")
@@ -78,6 +85,13 @@ class SettingsDataStore(private val context: Context) {
             alarmHour = prefs[Keys.ALARM_HOUR] ?: 20,
             alarmMinute = prefs[Keys.ALARM_MINUTE] ?: 0,
             monthlyBudget = prefs[Keys.MONTHLY_BUDGET] ?: 0L,
+            budgetPlan = BudgetPlan(
+                fixedIncome = prefs[Keys.PLAN_INCOME] ?: 0L,
+                savingsPercent = prefs[Keys.PLAN_SAVINGS] ?: 20,
+                installment = prefs[Keys.PLAN_INSTALLMENT] ?: 0L,
+                emergencyPercent = prefs[Keys.PLAN_EMERGENCY] ?: 40,
+                debtPercent = prefs[Keys.PLAN_DEBT] ?: 30
+            ),
             googleWebClientId = prefs[Keys.GOOGLE_WEB_CLIENT_ID] ?: "",
             lightTheme = prefs[Keys.LIGHT_THEME] ?: false,
             logoEmoji = prefs[Keys.LOGO_EMOJI] ?: "",
@@ -146,6 +160,16 @@ class SettingsDataStore(private val context: Context) {
     suspend fun saveMonthlyBudget(amount: Long) {
         context.dataStore.edit {
             it[Keys.MONTHLY_BUDGET] = amount.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun saveBudgetPlan(plan: BudgetPlan) {
+        context.dataStore.edit {
+            it[Keys.PLAN_INCOME] = plan.fixedIncome.coerceAtLeast(0L)
+            it[Keys.PLAN_SAVINGS] = plan.savingsPercent.coerceIn(0, 100)
+            it[Keys.PLAN_INSTALLMENT] = plan.installment.coerceAtLeast(0L)
+            it[Keys.PLAN_EMERGENCY] = plan.emergencyPercent.coerceIn(0, 100)
+            it[Keys.PLAN_DEBT] = plan.debtPercent.coerceIn(0, 100)
         }
     }
 

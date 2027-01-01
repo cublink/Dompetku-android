@@ -149,6 +149,16 @@ abstract class DompetkuDatabase : RoomDatabase() {
                 )
             )
         }
+            // Kategori untuk pendapatan tidak tetap; ditambahkan juga pada data lama
+            val extras = listOf(
+                CategoryEntity(name = "Fee", type = TransactionType.INCOME, iconName = "Work", colorHex = 0xFF0EA5E9, isDefault = true),
+                CategoryEntity(name = "Gojek", type = TransactionType.INCOME, iconName = "DirectionsCar", colorHex = 0xFF16A34A, isDefault = true),
+                CategoryEntity(name = "Operasional Gojek", type = TransactionType.EXPENSE, iconName = "DirectionsCar", colorHex = 0xFF15803D, isDefault = true)
+            )
+            val missing = extras.filter { extra ->
+                categoryDao.getByTypeOnce(extra.type).none { it.name.equals(extra.name, ignoreCase = true) }
+            }
+            if (missing.isNotEmpty()) categoryDao.insertAll(missing)
         } finally {
             seedMutex.unlock()
         }

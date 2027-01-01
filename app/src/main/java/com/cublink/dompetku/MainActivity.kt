@@ -358,8 +358,11 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                     )
                     2 -> BudgetScreen(
                         monthlyBudget = settings.monthlyBudget,
+                        plan = settings.budgetPlan,
+                        assets = assets,
                         categories = categories,
                         transactions = transactions,
+                        onSavePlan = { vm.saveBudgetPlan(it) },
                         onSaveBudget = { vm.saveMonthlyBudget(it) },
                         onSaveCategoryBudget = { catId, amt -> vm.updateCategoryBudget(catId, amt) }
                     )
