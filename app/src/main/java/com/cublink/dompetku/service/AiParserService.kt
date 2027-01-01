@@ -344,9 +344,10 @@ class AiParserService(private val context: Context) {
                 (asset.contains("tabungan", true) && (lower.contains("bank") || lower.contains("bca") || lower.contains("bri") || lower.contains("mandiri") || lower.contains("transfer")))
         } ?: ""
 
-        val matchedCategory = availableCategories.firstOrNull { cat ->
-            lower.contains(cat.lowercase())
-        } ?: guessCategoryByKeyword(lower, isIncome)
+        // Nama terpanjang menang, supaya "Operasional Gojek" tidak terbaca sebagai "Gojek"
+        val matchedCategory = availableCategories
+            .filter { lower.contains(it.lowercase()) }
+            .maxByOrNull { it.length } ?: guessCategoryByKeyword(lower, isIncome)
 
         return ParsedTransactionResult(
             type = type,
@@ -380,7 +381,7 @@ class AiParserService(private val context: Context) {
         return 0L
     }
 
-    private fun guessCategoryByKeyword(lower: String, isIncome: Boolean): String {
+    fun guessCategoryByKeyword(lower: String, isIncome: Boolean): String {
         if (isIncome) {
             return when {
                 lower.contains("gaji") -> "Gaji"
