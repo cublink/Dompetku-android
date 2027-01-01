@@ -1,7 +1,17 @@
 package com.cublink.dompetku.ui.components
 
+import kotlin.math.sin
+import kotlin.math.cos
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.infiniteRepeatable
@@ -168,7 +178,7 @@ private fun assetIconFor(type: AssetType): ImageVector = when (type) {
 /** Urutan tab, sekaligus urutan geser. */
 private val typeTabs = listOf(TransactionType.INCOME, TransactionType.TRANSFER, TransactionType.EXPENSE)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun TransactionSheet(
     initialType: TransactionType,
@@ -342,8 +352,7 @@ fun TransactionSheet(
         scope.launch {
             try {
                 uris.forEachIndexed { index, uri ->
-                    reading = if (uris.size == 1) "AI sedang membaca foto…"
-                    else "AI sedang membaca foto ${index + 1} dari ${uris.size}…"
+                    reading = if (uris.size == 1) "AI membaca…" else "Membaca ${index + 1}/${uris.size}…"
                     if (uris.size == 1) receiptUri = uri
                     onParseReceipt(uri).fold(
                         // Banyak foto: semua masuk daftar supaya tidak saling menimpa di formulir
@@ -454,7 +463,6 @@ fun TransactionSheet(
         dragHandle = null,
         modifier = Modifier.statusBarsPadding()
     ) {
-        Box {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -711,23 +719,24 @@ fun TransactionSheet(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            if (isBusy) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Pilih Galeri")
-                            }
+                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Pilih Galeri")
                         }
                     }
                 }
 
                 // Bottom Dock Pill sesuai gambar 3 & 4
+                // Saat membaca foto, gulung ke sini supaya animasinya kelihatan
+                val dockView = remember { BringIntoViewRequester() }
+                LaunchedEffect(reading != null) {
+                    if (reading != null) dockView.bringIntoView()
+                }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = CharcoalSurface,
                     border = BorderStroke(1.dp, CardBorder),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().bringIntoViewRequester(dockView)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -739,13 +748,15 @@ fun TransactionSheet(
                                 .clickable {
                                     activeTool = if (activeTool == InputModeTab.AI_TEXT_VOICE) InputModeTab.MANUAL else InputModeTab.AI_TEXT_VOICE
                                 }
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = 7.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.Mic, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
+                            // Memproses teks/suara (bukan foto)
+                            val thinking = isBusy && reading == null
+                            DockIcon(Icons.Outlined.Mic, thinking)
                             Spacer(Modifier.width(6.dp))
-                            Text("Teks / Suara", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(if (thinking) "AI memproses…" else "Teks / Suara", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                         Box(
                             modifier = Modifier
@@ -759,13 +770,13 @@ fun TransactionSheet(
                                 .clickable {
                                     activeTool = if (activeTool == InputModeTab.AI_RECEIPT) InputModeTab.MANUAL else InputModeTab.AI_RECEIPT
                                 }
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = 7.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.ReceiptLong, contentDescription = null, tint = PureWhite, modifier = Modifier.size(18.dp))
+                            DockIcon(Icons.Outlined.ReceiptLong, reading != null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Foto Struk/Produk", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(reading ?: "Foto Struk/Produk", color = PureWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -889,49 +900,49 @@ fun TransactionSheet(
             Spacer(Modifier.height(16.dp))
         }
 
-        val loadingText = reading ?: "AI sedang memproses…".takeIf { isBusy }
-        if (loadingText != null) {
-            AiLoadingOverlay(loadingText, Modifier.matchParentSize())
-        }
+    }
+}
+
+/** Cincin komet: busur berputar dengan ekor memudar dan kepala terang, mengelilingi ikon. */
+@Composable
+private fun CometRing(modifier: Modifier = Modifier) {
+    val angle by rememberInfiniteTransition(label = "comet").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "cometAngle"
+    )
+    val color = PureWhite
+    Canvas(modifier) {
+        val stroke = 2.5.dp.toPx()
+        val radius = (size.minDimension - stroke) / 2f
+        val sweep = 300f
+        rotate(angle) {
+            drawArc(
+                brush = Brush.sweepGradient(0f to color.copy(alpha = 0f), sweep / 360f to color),
+                startAngle = 0f,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = Offset(center.x - radius, center.y - radius),
+                size = Size(radius * 2, radius * 2),
+                style = Stroke(width = stroke)
+            )
+            val head = Math.toRadians(sweep.toDouble())
+            drawCircle(
+                color = color,
+                radius = stroke * 0.9f,
+                center = Offset(center.x + radius * cos(head).toFloat(), center.y + radius * sin(head).toFloat())
+            )
         }
     }
 }
 
-/** Menutupi formulir selama AI bekerja, supaya jelas masih diproses. */
+/** Ikon tombol dock; saat sibuk dikelilingi cincin komet. */
 @Composable
-private fun AiLoadingOverlay(text: String, modifier: Modifier) {
-    val pulse by rememberInfiniteTransition(label = "aiPulse").animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
-        label = "aiPulseScale"
-    )
-    Box(
-        modifier = modifier
-            .background(ObsidianBg.copy(alpha = 0.9f))
-            // Sentuhan ditahan supaya formulir tidak terubah di tengah proses
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(88.dp)) {
-                CircularProgressIndicator(color = PureWhite, strokeWidth = 3.dp, modifier = Modifier.fillMaxSize())
-                Icon(
-                    Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = PureWhite,
-                    modifier = Modifier.size(32.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(text, color = PureWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Spacer(Modifier.height(4.dp))
-            Text("Mohon tunggu sebentar", color = MutedText, fontSize = 12.sp)
-        }
+private fun DockIcon(icon: ImageVector, busy: Boolean) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(28.dp)) {
+        if (busy) CometRing(Modifier.fillMaxSize())
+        Icon(icon, contentDescription = null, tint = PureWhite, modifier = Modifier.size(if (busy) 15.dp else 18.dp))
     }
 }
 
