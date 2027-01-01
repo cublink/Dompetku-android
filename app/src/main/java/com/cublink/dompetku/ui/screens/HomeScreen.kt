@@ -62,7 +62,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.IndeterminateCheckBox
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
@@ -308,25 +307,8 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Outlined.Person,
-                        contentDescription = null,
-                        tint = PureWhite,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column {
-                        Text("Halo,", fontSize = 11.sp, color = MutedText, lineHeight = 12.sp)
-                        Text(
-                            text = settings.userName.ifBlank { "Sobat" }.substringBefore(" "),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = PureWhite,
-                            lineHeight = 15.sp
-                        )
-                    }
-                }
+                // Penyeimbang selebar dua tombol di kanan supaya judul tetap di tengah
+                Spacer(Modifier.width(70.dp))
 
                 Text(
                     text = "DOMPETKU",

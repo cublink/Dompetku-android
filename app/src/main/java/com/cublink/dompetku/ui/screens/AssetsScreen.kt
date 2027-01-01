@@ -4,7 +4,6 @@ import androidx.compose.material.icons.outlined.CreditCard
 import com.cublink.dompetku.util.BalancePrivacy
 import android.net.Uri
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
@@ -174,7 +173,7 @@ fun AssetsScreen(
             }
         ) { detailAsset = null }
     } else Column(modifier = Modifier.fillMaxSize()) {
-    AssetsHeader(settings) {
+    AssetsHeader {
         editingAsset = null
         showAssetDialog = true
     }
@@ -222,14 +221,15 @@ fun AssetsScreen(
                             modifier = Modifier
                                 .size(46.dp)
                                 .clip(CircleShape)
+                                .border(2.dp, Color(asset.colorHex), CircleShape)
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .size(46.dp)
                                 .clip(CircleShape)
-                                .background(ObsidianBg)
-                                .border(1.dp, CardBorder, CircleShape),
+                                .background(Color(asset.colorHex).copy(alpha = 0.28f))
+                                .border(2.dp, Color(asset.colorHex), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             WolfMark(Modifier.size(46.dp), 0.22f)
@@ -397,7 +397,7 @@ private fun AssetEditDialog(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    val previewModel = pickedPhotoUri ?: existing?.photoUri
+                    val previewModel = if (pickedPhotoUri == Uri.EMPTY) null else pickedPhotoUri ?: existing?.photoUri
                     if (previewModel != null && previewModel.toString().isNotBlank()) {
                         AsyncImage(
                             model = previewModel,
@@ -411,6 +411,15 @@ private fun AssetEditDialog(
                             Text("Foto Aset", style = MaterialTheme.typography.labelSmall, color = Color(selectedColor))
                         }
                     }
+                }
+
+                val hasPhoto = pickedPhotoUri != Uri.EMPTY &&
+                    (pickedPhotoUri != null || !existing?.photoUri.isNullOrBlank())
+                if (hasPhoto) {
+                    TextButton(
+                        onClick = { pickedPhotoUri = Uri.EMPTY },
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) { Text("Reset ikon") }
                 }
 
                 OutlinedTextField(
@@ -596,29 +605,13 @@ private fun UserLogo(settings: UserSettings, modifier: Modifier, alpha: Float) {
 }
 
 @Composable
-private fun AssetsHeader(settings: UserSettings, onAdd: () -> Unit) {
+private fun AssetsHeader(onAdd: () -> Unit) {
     Column {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                UserLogo(settings, Modifier.size(34.dp).background(CharcoalSurface), 0.6f)
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text("Halo,", fontSize = 11.sp, color = MutedText, lineHeight = 12.sp)
-                    Text(
-                        settings.userName.ifBlank { "Pengguna" }.substringBefore(" "),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        lineHeight = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 64.dp)
-                    )
-                }
-            }
             Text(
                 "SUMBER ASET",
                 fontSize = 14.sp,

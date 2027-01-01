@@ -155,7 +155,9 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         colorHex: Long
     ) {
         viewModelScope.launch {
-            val storedPhoto = if (pickedPhotoUri != null) {
+            val storedPhoto = if (pickedPhotoUri == Uri.EMPTY) {
+                null
+            } else if (pickedPhotoUri != null) {
                 copyUriToInternalAssetPhoto(pickedPhotoUri)
             } else {
                 existing?.photoUri
