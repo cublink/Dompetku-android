@@ -95,6 +95,7 @@ fun ReportsScreen(
 ) {
     var period by remember { mutableStateOf(ReportPeriod.MONTH) }
     var monthOffset by remember { mutableIntStateOf(0) }
+    var openCategory by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     LaunchedEffect(Unit) { BalancePrivacy.load(context) }
 
@@ -211,6 +212,16 @@ fun ReportsScreen(
         }
 
         item {
+            val selected = if (period == ReportPeriod.MONTH) monthOffset else 0
+            ReportCard("Grafik 6 Bulan") {
+                SixMonthChart(transactions, selected, now) { offset ->
+                    period = ReportPeriod.MONTH
+                    monthOffset = offset
+                }
+            }
+        }
+
+        item {
             val active = assets.filterNot { it.archived }
             val owned = active.filter { it.type != AssetType.DEBT }.sumOf { it.balance }
             val owed = -active.filter { it.type == AssetType.DEBT }.sumOf { it.balance }
@@ -309,7 +320,10 @@ fun ReportsScreen(
                 val pct = if (totalExpense > 0) amount.toFloat() / totalExpense.toFloat() else 0f
                 val color = chartPalette[idx % chartPalette.size]
 
+                val open = openCategory == catName
+
                 Card(
+                    onClick = { openCategory = if (open) null else catName },
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
@@ -343,6 +357,19 @@ fun ReportsScreen(
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(4.dp))
                         )
+                        Spacer(Modifier.height(6.dp))
+                        val items = filtered.filter {
+                            it.transaction.type == TransactionType.EXPENSE &&
+                                (it.category?.name ?: "Lainnya") == catName
+                        }.sortedByDescending { it.transaction.timestamp }
+                        Text(
+                            if (open) "Tutup ▴" else "${items.size} transaksi ▾",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (open) {
+                            items.forEach { CategoryTransactionRow(it) }
+                        }
                     }
                 }
             }
@@ -465,6 +492,109 @@ private fun MonthComparison(transactions: List<TransactionWithDetails>, monthOff
             style = MaterialTheme.typography.bodySmall
         )
     }
+}
+
+@Composable
+private fun CategoryTransactionRow(item: TransactionWithDetails) {
+    val tx = item.transaction
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Spacer(Modifier.height(2.dp))
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    tx.note.ifBlank { item.category?.name ?: "Lainnya" },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    "${CurrencyFormatter.formatDateTime(tx.timestamp)} · Dari: ${item.asset?.name ?: "-"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(CurrencyFormatter.formatRupiah(tx.amount), fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun SixMonthChart(
+    transactions: List<TransactionWithDetails>,
+    selected: Int,
+    now: Long,
+    onSelect: (Int) -> Unit
+) {
+    // Jendela diam di 6 bulan terakhir; baru bergeser kalau bulan yang dipilih lebih lama dari itu
+    val last = if (selected >= -5) 0 else selected
+    val months = (last - 5..last).map { offset ->
+        val range = ReportMath.monthRange(offset, now)
+        var income = 0L
+        var expense = 0L
+        transactions.forEach {
+            val tx = it.transaction
+            if (tx.timestamp in range) {
+                if (tx.type == TransactionType.INCOME) income += tx.amount
+                if (tx.type == TransactionType.EXPENSE) expense += tx.amount
+            }
+        }
+        Triple(offset, income, expense)
+    }
+    val highest = maxOf(1L, months.maxOf { maxOf(it.second, it.third) })
+
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("■ Pemasukan", style = MaterialTheme.typography.labelSmall, color = IncomeGreen)
+        Text("■ Pengeluaran", style = MaterialTheme.typography.labelSmall, color = ExpenseRed)
+    }
+    Text(
+        "Tertinggi ${CurrencyFormatter.formatRupiah(if (highest == 1L) 0L else highest)}",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        months.forEach { (offset, income, expense) ->
+            val isSelected = offset == selected
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
+                    )
+                    .clickable { onSelect(offset) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.height(110.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    ChartBar(income.toFloat() / highest, IncomeGreen)
+                    ChartBar(expense.toFloat() / highest, ExpenseRed)
+                }
+                Text(
+                    SimpleDateFormat("MMM", Locale("id", "ID"))
+                        .format(Date(ReportMath.monthRange(offset, now).first)),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isSelected) FontWeight.Bold else null
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChartBar(fraction: Float, color: Color) {
+    // Nilai kecil tetap diberi tinggi minimal supaya kelihatan ada transaksinya
+    val height = if (fraction <= 0f) 0.dp else maxOf(3.dp, 110.dp * fraction)
+    Box(
+        Modifier
+            .width(10.dp)
+            .height(height)
+            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+            .background(color)
+    )
 }
 
 @Composable
