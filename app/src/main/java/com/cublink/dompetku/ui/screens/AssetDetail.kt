@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.data.model.AssetType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.BackHandler
@@ -178,40 +179,42 @@ internal fun AssetDetailDialog(
                                 FlowBox("Masuk bulan ini:", money(incoming), Icons.Outlined.NorthEast, Modifier.weight(1f))
                                 FlowBox("Keluar bulan ini:", money(outgoing), Icons.Outlined.SouthEast, Modifier.weight(1f))
                             }
-                            BasicTextField(
-                                value = targetText,
-                                onValueChange = {
-                                    targetText = it.filter { c -> c.isDigit() }.take(15)
-                                    onTarget(targetText.toLongOrNull() ?: 0L)
-                                },
-                                textStyle = TextStyle(color = PureWhite, fontSize = 15.sp),
-                                cursorBrush = SolidColor(PureWhite),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                decorationBox = { field ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(CharcoalSurface)
-                                            .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Outlined.TrackChanges, contentDescription = null, tint = MutedText)
-                                        Spacer(Modifier.width(12.dp))
-                                        Column {
-                                            Text("Target tabungan", fontSize = 12.sp, color = MutedText)
-                                            Box {
-                                                if (targetText.isEmpty()) {
-                                                    Text("kosong = tanpa", fontSize = 15.sp, color = MutedText)
+                            if (asset.type != AssetType.DEBT) {
+                                BasicTextField(
+                                    value = targetText,
+                                    onValueChange = {
+                                        targetText = it.filter { c -> c.isDigit() }.take(15)
+                                        onTarget(targetText.toLongOrNull() ?: 0L)
+                                    },
+                                    textStyle = TextStyle(color = PureWhite, fontSize = 15.sp),
+                                    cursorBrush = SolidColor(PureWhite),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    decorationBox = { field ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(CharcoalSurface)
+                                                .border(1.dp, CardBorder, RoundedCornerShape(14.dp))
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Outlined.TrackChanges, contentDescription = null, tint = MutedText)
+                                            Spacer(Modifier.width(12.dp))
+                                            Column {
+                                                Text("Target tabungan", fontSize = 12.sp, color = MutedText)
+                                                Box {
+                                                    if (targetText.isEmpty()) {
+                                                        Text("kosong = tanpa", fontSize = 15.sp, color = MutedText)
+                                                    }
+                                                    field()
                                                 }
-                                                field()
                                             }
                                         }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
                 }
                 }

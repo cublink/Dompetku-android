@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import androidx.compose.material.icons.outlined.CreditCard
 import com.cublink.dompetku.util.BalancePrivacy
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -260,7 +261,7 @@ fun AssetsScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         )
-                        val goal = target(asset.id)
+                        val goal = if (asset.type == AssetType.DEBT) 0L else target(asset.id)
                         if (goal > 0L) {
                             val done = (asset.balance.toFloat() / goal).coerceIn(0f, 1f)
                             LinearProgressIndicator(progress = { done }, modifier = Modifier.fillMaxWidth())
@@ -269,7 +270,7 @@ fun AssetsScreen(
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                        if (asset.balance < 0L) {
+                        if (asset.balance < 0L && asset.type != AssetType.DEBT) {
                             Text(
                                 "△ Saldo minus",
                                 style = MaterialTheme.typography.labelSmall,
@@ -448,7 +449,10 @@ private fun AssetEditDialog(
                     AssetType.entries.forEach { t ->
                         FilterChip(
                             selected = selectedType == t,
-                            onClick = { selectedType = t },
+                            onClick = {
+                                selectedType = t
+                                if (t == AssetType.DEBT) negative = true
+                            },
                             label = { Text(t.label) }
                         )
                     }
@@ -492,6 +496,7 @@ internal fun assetIcon(type: AssetType) = when (type) {
     AssetType.SAVINGS -> SafeIcon
     AssetType.INVESTMENT -> Icons.Rounded.TrendingUp
     AssetType.OTHER -> Icons.Rounded.AccountBalanceWallet
+    AssetType.DEBT -> Icons.Outlined.CreditCard
 }
 
 @Composable

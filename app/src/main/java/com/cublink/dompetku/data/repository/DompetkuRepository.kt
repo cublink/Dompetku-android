@@ -118,6 +118,8 @@ class DompetkuRepository(private val db: DompetkuDatabase) {
             categoryDao.insertAll(data.categories)
             data.transactions.forEach { transactionDao.insert(it) }
         }
+        // Cadangan lama masih bisa berisi kategori hutang
+        db.seedDefaults()
     }
 
     suspend fun recordAll(drafts: List<TransactionDraft>) {

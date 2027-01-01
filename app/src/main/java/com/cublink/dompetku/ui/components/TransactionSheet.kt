@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.components
 
+import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -154,6 +155,7 @@ private fun assetIconFor(type: AssetType): ImageVector = when (type) {
     AssetType.SAVINGS -> Icons.Outlined.AccountBalance
     AssetType.INVESTMENT -> Icons.Outlined.TrendingUp
     AssetType.OTHER -> Icons.Outlined.GridView
+    AssetType.DEBT -> Icons.Outlined.CreditCard
 }
 
 /** Urutan tab, sekaligus urutan geser. */
@@ -204,6 +206,9 @@ fun TransactionSheet(
             .distinctBy { it.id }
     }
 
+    // Pengeluaran/pemasukan tidak boleh memakai aset Hutang (kecuali sedang mengedit transaksi lamanya)
+    val spendAssets = uniqueAssets.filter { it.type != AssetType.DEBT || it.id == editing?.assetId }
+
     var selectedAssetId by remember(uniqueAssets) {
         mutableLongStateOf(editing?.assetId ?: uniqueAssets.firstOrNull()?.id ?: 0L)
     }
@@ -224,6 +229,13 @@ fun TransactionSheet(
     }
 
     fun assetIdFor(name: String): Long? = uniqueAssets.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
+    fun spendIdFor(name: String): Long? = spendAssets.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id
+
+    LaunchedEffect(txType, selectedAssetId, spendAssets) {
+        if (txType != TransactionType.TRANSFER && spendAssets.none { it.id == selectedAssetId }) {
+            selectedAssetId = spendAssets.firstOrNull()?.id ?: 0L
+        }
+    }
 
     /** (asal, tujuan) untuk hasil transfer; selalu dua aset berbeda kalau asetnya ada dua. */
     fun transferRouteFor(res: ParsedTransactionResult): Pair<Long, Long> {
@@ -267,7 +279,7 @@ fun TransactionSheet(
                 selectedAssetId = from
                 pickedToId = to
             } else {
-                assetIdFor(single.assetHint)?.let { selectedAssetId = it }
+                spendIdFor(single.assetHint)?.let { selectedAssetId = it }
             }
         } else {
             list.filter { it.amount > 0L }.forEach { res ->
@@ -276,7 +288,9 @@ fun TransactionSheet(
                     TransactionDraft(
                         type = res.type,
                         amount = res.amount,
-                        assetId = route?.first ?: assetIdFor(res.assetHint) ?: selectedAssetId,
+                        assetId = route?.first ?: spendIdFor(res.assetHint)
+                            ?: spendAssets.firstOrNull { it.id == selectedAssetId }?.id
+                            ?: spendAssets.firstOrNull()?.id ?: 0L,
                         categoryId = categoryIdFor(res.type, res.categoryHint),
                         toAssetId = route?.second,
                         note = res.note,
@@ -524,7 +538,7 @@ fun TransactionSheet(
                         }
 
                         SectionLabel(if (type == TransactionType.INCOME) "Masuk ke Aset" else "Sumber Aset Digunakan")
-                        AssetGrid(uniqueAssets, selectedAssetId) { selectedAssetId = it }
+                        AssetGrid(spendAssets, selectedAssetId) { selectedAssetId = it }
                     } else {
                         SectionLabel("Dari Aset / Dompet")
                         AssetGrid(uniqueAssets, selectedAssetId) { selectedAssetId = it }

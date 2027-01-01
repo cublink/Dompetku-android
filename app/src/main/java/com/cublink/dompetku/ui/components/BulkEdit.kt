@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.components
 
+import com.cublink.dompetku.data.model.AssetType
 import android.app.DatePickerDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -107,7 +108,7 @@ fun BulkEditDialog(
                 }
                 Text("Aset (untuk transfer: aset asal)", style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    assets.forEach { a ->
+                    assets.filter { type == TransactionType.TRANSFER || it.type != AssetType.DEBT }.forEach { a ->
                         FilterChip(
                             selected = assetId == a.id,
                             onClick = { assetId = if (assetId == a.id) null else a.id },

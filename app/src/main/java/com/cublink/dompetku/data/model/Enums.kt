@@ -4,7 +4,9 @@ enum class AssetType(val label: String) {
     CASH("Cash"),
     SAVINGS("Tabungan"),
     INVESTMENT("Investasi"),
-    OTHER("Lainnya")
+    OTHER("Lainnya"),
+    /** Saldo minus = sisa hutang. Transfer ke aset ini = bayar hutang (bukan pengeluaran). */
+    DEBT("Hutang")
 }
 
 enum class TransactionType(val label: String) {

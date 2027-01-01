@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.util.Debt
 import com.cublink.dompetku.util.BalancePrivacy
 import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedContent
@@ -660,6 +661,7 @@ fun HomeScreen(
                         ) {
                             TransactionRowCard(
                                 item = item,
+                                debtIds = Debt.ids(assets),
                                 selected = id in selectedIds,
                                 onClick = {
                                     if (selecting) onToggleSelect(id) else onEditTransaction(item.transaction)
@@ -791,6 +793,7 @@ private fun MiniSparkline(upward: Boolean) {
 @Composable
 fun TransactionRowCard(
     item: TransactionWithDetails,
+    debtIds: Set<Long> = emptySet(),
     selected: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
@@ -824,7 +827,7 @@ fun TransactionRowCard(
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = item.category?.name ?: tx.type.label,
+                text = Debt.label(tx, debtIds) ?: item.category?.name ?: tx.type.label,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PureWhite,

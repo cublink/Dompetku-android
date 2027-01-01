@@ -1,5 +1,7 @@
 package com.cublink.dompetku.ui.components
 
+import com.cublink.dompetku.data.model.TransactionType
+import com.cublink.dompetku.util.Debt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,21 +39,25 @@ private val Amber = Color(0xFFF59E0B)
 @Composable
 fun HealthScoreCard(
     transactions: List<TransactionWithDetails>,
-    hasDebtCategory: Boolean,
-    onAddDebtCategory: () -> Unit
+    debtIds: Set<Long>
 ) {
     var monthOffset by remember { mutableIntStateOf(0) }
     val month = Calendar.getInstance().apply {
         set(Calendar.DAY_OF_MONTH, 1)
         add(Calendar.MONTH, monthOffset)
     }
-    val report = remember(transactions, monthOffset) {
+    val report = remember(transactions, debtIds, monthOffset) {
         val flows = transactions.filter {
             val date = Calendar.getInstance().apply { timeInMillis = it.transaction.timestamp }
             date.get(Calendar.YEAR) == month.get(Calendar.YEAR) &&
                 date.get(Calendar.MONTH) == month.get(Calendar.MONTH)
         }.map {
-            CashFlow(it.transaction.type, it.transaction.amount, it.category?.name ?: "Lainnya", it.transaction.note)
+            // Bayar hutang bukan pengeluaran di laporan, tapi tetap dihitung sebagai cicilan di skor
+            if (Debt.isPayment(it.transaction, debtIds)) {
+                CashFlow(TransactionType.EXPENSE, it.transaction.amount, "Cicilan", it.transaction.note)
+            } else {
+                CashFlow(it.transaction.type, it.transaction.amount, it.category?.name ?: "Lainnya", it.transaction.note)
+            }
         }
         FinancialHealth.evaluate(flows)
     }
@@ -103,12 +109,6 @@ fun HealthScoreCard(
 
                 Text("Rekomendasi", fontWeight = FontWeight.SemiBold)
                 report.advice.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
-            }
-
-            if (!hasDebtCategory) {
-                TextButton(onClick = onAddDebtCategory) {
-                    Text("+ Tambah kategori \"${FinancialHealth.DEBT_CATEGORY}\"")
-                }
             }
         }
     }

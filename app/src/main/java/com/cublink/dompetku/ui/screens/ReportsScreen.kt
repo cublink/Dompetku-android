@@ -1,5 +1,7 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.util.Debt
+import com.cublink.dompetku.data.local.entity.AssetEntity
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -75,8 +77,7 @@ private val chartPalette = listOf(
 @Composable
 fun ReportsScreen(
     transactions: List<TransactionWithDetails>,
-    hasDebtCategory: Boolean,
-    onAddDebtCategory: () -> Unit,
+    assets: List<AssetEntity>,
     onExportPdf: (String, List<TransactionWithDetails>) -> Unit,
     onExportCsv: (String, List<TransactionWithDetails>) -> Unit
 ) {
@@ -106,6 +107,9 @@ fun ReportsScreen(
     val filtered = remember(transactions, startMs) {
         transactions.filter { it.transaction.timestamp >= startMs }
     }
+
+    val debtIds = Debt.ids(assets)
+    val debtPaid = filtered.filter { Debt.isPayment(it.transaction, debtIds) }.sumOf { it.transaction.amount }
 
     val totalIncome = filtered.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount }
     val totalExpense = filtered.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
@@ -147,7 +151,22 @@ fun ReportsScreen(
         }
 
         item {
-            HealthScoreCard(transactions, hasDebtCategory, onAddDebtCategory)
+            HealthScoreCard(transactions, debtIds)
+        }
+
+        if (debtIds.isNotEmpty()) {
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Bayar hutang · ${period.label}", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            CurrencyFormatter.formatRupiah(debtPaid),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text("Tidak termasuk angka pengeluaran.", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
         }
 
         item {

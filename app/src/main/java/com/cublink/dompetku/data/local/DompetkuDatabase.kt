@@ -87,6 +87,14 @@ abstract class DompetkuDatabase : RoomDatabase() {
                 "DELETE FROM categories WHERE id NOT IN (SELECT MIN(id) FROM categories GROUP BY name, type)"
             )
 
+            // Kategori hutang diganti aset tipe Hutang; transaksi lamanya pindah ke "Lainnya"
+            val oldDebt = "SELECT id FROM categories WHERE name = 'Cicilan & Utang' AND type = 'EXPENSE'"
+            openHelper.writableDatabase.execSQL(
+                "UPDATE transactions SET categoryId = (SELECT id FROM categories " +
+                    "WHERE name = 'Lainnya' AND type = 'EXPENSE' LIMIT 1) WHERE categoryId IN ($oldDebt)"
+            )
+            openHelper.writableDatabase.execSQL("DELETE FROM categories WHERE id IN ($oldDebt)")
+
             val assetDao = assetDao()
             if (assetDao.getAllOnce().isEmpty()) {
             assetDao.insertAll(
@@ -135,7 +143,6 @@ abstract class DompetkuDatabase : RoomDatabase() {
                     CategoryEntity(name = "Transportasi", type = TransactionType.EXPENSE, iconName = "DirectionsCar", colorHex = 0xFF3B82F6, isDefault = true),
                     CategoryEntity(name = "Belanja", type = TransactionType.EXPENSE, iconName = "ShoppingBag", colorHex = 0xFFEC4899, isDefault = true),
                     CategoryEntity(name = "Tagihan & Pulsa", type = TransactionType.EXPENSE, iconName = "ReceiptLong", colorHex = 0xFFEF4444, isDefault = true),
-                    CategoryEntity(name = "Cicilan & Utang", type = TransactionType.EXPENSE, iconName = "CreditCard", colorHex = 0xFFEF4444, isDefault = true),
                     CategoryEntity(name = "Hiburan", type = TransactionType.EXPENSE, iconName = "Movie", colorHex = 0xFF8B5CF6, isDefault = true),
                     CategoryEntity(name = "Kesehatan", type = TransactionType.EXPENSE, iconName = "MedicalServices", colorHex = 0xFF14B8A6, isDefault = true),
                     CategoryEntity(name = "Lainnya", type = TransactionType.EXPENSE, iconName = "Category", colorHex = 0xFF64748B, isDefault = true)

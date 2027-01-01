@@ -15,7 +15,6 @@ import com.cublink.dompetku.data.local.entity.TransactionEntity
 import com.cublink.dompetku.ui.components.BulkEditDialog
 import com.cublink.dompetku.ui.components.ConfirmDeleteDialog
 import com.cublink.dompetku.ui.components.SelectionBar
-import com.cublink.dompetku.util.FinancialHealth
 import kotlinx.coroutines.launch
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -366,12 +365,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                     )
                     3 -> ReportsScreen(
                         transactions = transactions,
-                        hasDebtCategory = categories.any {
-                            it.type == TransactionType.EXPENSE && FinancialHealth.isDebtPayment(it.name, "")
-                        },
-                        onAddDebtCategory = {
-                            vm.addCategory(FinancialHealth.DEBT_CATEGORY, TransactionType.EXPENSE, 0xFFEF4444)
-                        },
+                        assets = assets,
                         onExportPdf = { label, list -> vm.exportReportPdf(context, label, list) },
                         onExportCsv = { label, list -> vm.exportReportCsv(context, label, list) }
                     )
