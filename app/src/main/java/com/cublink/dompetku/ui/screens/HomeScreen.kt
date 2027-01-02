@@ -558,7 +558,13 @@ fun HomeScreen(
             filteredTransactions
                 .groupBy { dayLabel(it.transaction.timestamp) }
                 .forEach { (day, list) ->
-                    item(key = "day-$day") { DayHeader(day) }
+                    item(key = "day-$day") {
+                        DayHeader(
+                            label = day,
+                            income = list.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount },
+                            expense = list.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
+                        )
+                    }
                     items(list, key = { it.transaction.id }) { item ->
                         val id = item.transaction.id
                         SwipeToDelete(
@@ -602,16 +608,34 @@ private fun dayLabel(timeMs: Long): String {
 }
 
 @Composable
-private fun DayHeader(label: String) {
-    Text(
-        text = label,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MutedText,
+private fun DayHeader(label: String, income: Long, expense: Long) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .background(CharcoalSurface)
             .padding(horizontal = 20.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MutedText,
+            modifier = Modifier.weight(1f)
+        )
+        if (income > 0L) DayTotal("+", income, Color(0xFF16A34A))
+        if (income > 0L && expense > 0L) Spacer(Modifier.width(10.dp))
+        if (expense > 0L) DayTotal("-", expense, Color(0xFFDC2626))
+    }
+}
+
+@Composable
+private fun DayTotal(sign: String, amount: Long, color: Color) {
+    Text(
+        text = if (BalancePrivacy.hidden) "${sign}Rp ••••" else sign + CurrencyFormatter.formatRupiah(amount),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = color
     )
 }
 
