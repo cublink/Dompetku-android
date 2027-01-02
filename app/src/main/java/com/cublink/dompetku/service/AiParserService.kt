@@ -33,6 +33,10 @@ data class ParsedTransactionResult(
     val estimated: Boolean = false,
     val toAssetHint: String = "",
     val remembered: Boolean = false,
+    /** Bayar hutang / pencairan yang hutangnya belum jelas: pengguna harus memilih. */
+    val pickDebt: Boolean = false,
+    /** Keterangan tambahan untuk pengguna, mis. belum ada aset Hutang. */
+    val warning: String = "",
     /** Tanggal transaksi kalau disebut; null = pakai tanggal di formulir. */
     val dateMs: Long? = null
 )

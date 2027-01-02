@@ -231,7 +231,7 @@ fun TransactionSheet(
     }
     var pickedToId by remember { mutableLongStateOf(editing?.toAssetId ?: 0L) }
     // Tujuan default: aset pertama selain asal
-    val toAssetId = uniqueAssets.firstOrNull { it.id == pickedToId }?.id
+    val toAssetId = if (pickedToId == -1L) 0L else uniqueAssets.firstOrNull { it.id == pickedToId }?.id
         ?: uniqueAssets.firstOrNull { it.id != selectedAssetId }?.id ?: 0L
     var pickedCategoryId by remember { mutableLongStateOf(editing?.categoryId ?: 0L) }
     val selectedCategoryId = filteredCategories.firstOrNull { it.id == pickedCategoryId }?.id
@@ -285,14 +285,20 @@ fun TransactionSheet(
             categoryIdFor(single.type, single.categoryHint)?.let { pickedCategoryId = it }
             if (single.type == TransactionType.TRANSFER) {
                 val (from, to) = transferRouteFor(single)
-                selectedAssetId = from
-                pickedToId = to
+                // Hutang belum jelas: sisi hutangnya dikosongkan supaya dipilih sendiri
+                val debtIsSource = single.pickDebt && single.assetHint.isBlank()
+                selectedAssetId = if (debtIsSource) 0L else from
+                pickedToId = if (single.pickDebt && !debtIsSource) -1L else to
             } else {
                 spendIdFor(single.assetHint)?.let { selectedAssetId = it }
             }
         } else {
             list.filter { it.amount > 0L }.forEach { res ->
-                val route = if (res.type == TransactionType.TRANSFER) transferRouteFor(res) else null
+                var route = if (res.type == TransactionType.TRANSFER) transferRouteFor(res) else null
+                val firstDebt = uniqueAssets.firstOrNull { it.type == AssetType.DEBT }?.id
+                if (res.pickDebt && route != null && firstDebt != null) {
+                    route = if (res.assetHint.isBlank()) firstDebt to route.second else route.first to firstDebt
+                }
                 drafts.add(
                     TransactionDraft(
                         type = res.type,
@@ -311,8 +317,11 @@ fun TransactionSheet(
                 )
             }
         }
+        val warning = list.firstOrNull { it.warning.isNotBlank() }?.warning
         onMessage(
-            if (list.any { it.estimated }) "Harga masih perkiraan, cek dulu sebelum simpan"
+            if (warning != null) warning
+            else if (list.any { it.pickDebt }) "Pilih dulu hutang yang mana"
+            else if (list.any { it.estimated }) "Harga masih perkiraan, cek dulu sebelum simpan"
             else if (list.any { it.remembered }) "Disesuaikan dengan kebiasaanmu, cek dulu"
             else if (list.first().usedAi) "Berhasil diekstrak dengan AI!"
             else "Berhasil diekstrak (Mode Lokal)"

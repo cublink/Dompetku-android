@@ -119,6 +119,13 @@ abstract class DompetkuDatabase : RoomDatabase() {
                         balance = 0L,
                         iconName = "TrendingUp",
                         colorHex = 0xFF8B5CF6
+                    ),
+                    AssetEntity(
+                        name = "Hutang",
+                        type = AssetType.DEBT,
+                        balance = 0L,
+                        iconName = "CreditCard",
+                        colorHex = 0xFFEF4444
                     )
                 )
             )

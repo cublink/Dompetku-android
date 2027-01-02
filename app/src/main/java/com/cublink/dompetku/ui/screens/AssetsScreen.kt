@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.ui.components.HeroLogo
 import androidx.compose.material.icons.outlined.CreditCard
 import com.cublink.dompetku.util.BalancePrivacy
 import android.net.Uri
@@ -589,22 +590,6 @@ private fun WolfMark(modifier: Modifier, alpha: Float) {
 
 /** Logo pilihan pengguna (foto/emoji); bawaan: serigala. */
 @Composable
-private fun UserLogo(settings: UserSettings, modifier: Modifier, alpha: Float) {
-    Box(modifier.clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-        when {
-            settings.logoPhoto.isNotBlank() -> AsyncImage(
-                model = settings.logoPhoto,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            settings.logoEmoji.isNotBlank() -> Text(settings.logoEmoji, fontSize = 24.sp)
-            else -> WolfMark(Modifier.fillMaxSize(), alpha)
-        }
-    }
-}
-
-@Composable
 private fun AssetsHeader(onAdd: () -> Unit) {
     Column {
         Box(
@@ -667,11 +652,7 @@ private fun TotalCard(
             .clickable { expanded = !expanded }
     ) {
         Box(Modifier.fillMaxWidth()) {
-            UserLogo(
-                settings,
-                Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 20.dp).size(92.dp),
-                0.24f
-            )
+            HeroLogo(settings, Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 18.dp))
             Column(Modifier.padding(20.dp)) {
                 Text("TOTAL ASET", fontSize = 12.sp, letterSpacing = 1.4.sp, color = MutedText)
                 Spacer(Modifier.height(8.dp))

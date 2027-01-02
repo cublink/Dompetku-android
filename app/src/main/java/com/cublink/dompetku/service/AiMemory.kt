@@ -83,4 +83,56 @@ object AiMemory {
             else -> null
         }
     }
+
+    private val debtGeneric = setOf("hutang", "utang", "pinjaman", "cicilan", "angsuran", "kredit", "aset", "bank")
+    private val debtNoun = "(hutang|utang|cicilan|angsuran|pinjaman|kredit|paylater|kur|kpr)"
+
+    /** Kata pembeda nama aset hutang, mis. "Hutang KUR BRI" -> kur, bri. */
+    private fun debtKeys(name: String): List<String> =
+        name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length > 1 && it !in debtGeneric }
+
+    private fun hasWord(text: String, word: String) = Regex("\\b${Regex.escape(word)}\\b").containsMatchIn(text)
+
+    /** Hasil pengenalan kalimat hutang. [debt] null = belum jelas hutang yang mana. */
+    data class DebtIntent(val payment: Boolean, val debt: String?, val other: String?)
+
+    /**
+     * Mengenali bayar hutang dan pencairan pinjaman.
+     * [assets] aset biasa, [debts] aset Hutang. [lastPaidFrom] / [lastPaidTo] = aset pasangan transaksi
+     * terakhir hutang itu, dipakai kalau kalimatnya tidak menyebut asetnya.
+     */
+    fun detectDebt(
+        input: String,
+        assets: List<String>,
+        debts: List<String>,
+        lastPaidFrom: (String) -> String? = { null },
+        lastPaidTo: (String) -> String? = { null }
+    ): DebtIntent? {
+        val text = input.lowercase()
+        // Orang lain yang membayar ke pengguna bukan pembayaran hutang pengguna
+        if (Regex("\\b(dibayar|terima pembayaran|ke saya|ke aku|bayar saya|bayar aku)\\b").containsMatchIn(text)) return null
+        val named = debts.filter { debt -> debtKeys(debt).any { hasWord(text, it) } }
+        val talksDebt = named.isNotEmpty() || Regex("\\b$debtNoun\\b").containsMatchIn(text)
+
+        val payment = Regex("\\b(cicilan|angsuran|nyicil)\\b").containsMatchIn(text) ||
+            (talksDebt && Regex("\\b(bayar|bayarin|membayar|lunasi|melunasi|pelunasan|cicil|setor)\\b").containsMatchIn(text))
+        val disbursement = !payment && (
+            (talksDebt && Regex("\\b(cair|pencairan|mencairkan)\\b").containsMatchIn(text)) ||
+                Regex("\\b(dapat|terima|ambil) pinjaman\\b").containsMatchIn(text)
+            )
+        if (!payment && !disbursement) return null
+
+        // Nama yang paling banyak cocok menang; kalau seri, belum jelas
+        val best = named.groupBy { debt -> debtKeys(debt).count { hasWord(text, it) } }.maxByOrNull { it.key }?.value
+        val debt = best?.singleOrNull() ?: debts.singleOrNull()
+
+        // "pakai/dari/ke <aset>" lebih pasti; selain itu cari di kalimat tanpa nama hutangnya
+        val marker = if (payment) "pakai|pake|dari|dengan|lewat|via" else "ke|masuk"
+        val afterMarker = Regex("\\b($marker)\\b(.*)").find(text)?.groupValues?.get(2)
+        val stripped = debts.flatMap(::debtKeys).fold(text) { acc, key -> acc.replace(Regex("\\b${Regex.escape(key)}\\b"), " ") }
+        val spoken = afterMarker?.let { assetIn(it, assets) } ?: assetIn(stripped, assets)
+        val remembered = debt?.let { if (payment) lastPaidFrom(it) else lastPaidTo(it) }?.takeIf { it in assets }
+        val other = spoken ?: remembered ?: assetIn("cash", assets) ?: assets.firstOrNull()
+        return DebtIntent(payment, debt, other)
+    }
 }

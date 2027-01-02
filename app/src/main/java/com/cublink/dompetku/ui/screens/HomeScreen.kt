@@ -1,5 +1,6 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.ui.components.HeroLogo
 import com.cublink.dompetku.util.BudgetData
 import com.cublink.dompetku.util.Debt
 import com.cublink.dompetku.util.BalancePrivacy
@@ -115,17 +116,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val invertFilter = ColorFilter.colorMatrix(
-    ColorMatrix(
-        floatArrayOf(
-            -1f, 0f, 0f, 0f, 255f,
-            0f, -1f, 0f, 0f, 255f,
-            0f, 0f, -1f, 0f, 255f,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-)
-
 @Composable
 fun HomeScreen(
     settings: UserSettings,
@@ -190,36 +180,6 @@ fun HomeScreen(
         targetValue = totalWealth.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt(),
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
         label = "totalWealth"
-    )
-
-    // Animasi 3D logo serigala
-    val infiniteTransition = rememberInfiniteTransition(label = "wolf3d")
-    val rotY by infiniteTransition.animateFloat(
-        initialValue = -18f,
-        targetValue = 18f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "wolfRotY"
-    )
-    val rotX by infiniteTransition.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "wolfRotX"
-    )
-    val floatY by infiniteTransition.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "wolfFloatY"
     )
 
     val monthStart = remember {
@@ -357,46 +317,11 @@ fun HomeScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp, vertical = 20.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(92.dp)
-                                .align(Alignment.CenterEnd)
-                                .graphicsLayer {
-                                    rotationY = rotY
-                                    rotationX = rotX
-                                    translationY = floatY
-                                    cameraDistance = 12f * density
-                                }
-                                .clip(CircleShape)
-                                .clickable { editingLogo = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            when {
-                                settings.logoPhoto.isNotBlank() -> AsyncImage(
-                                    model = settings.logoPhoto,
-                                    contentDescription = "Ganti logo",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                settings.logoEmoji.isNotBlank() -> Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(
-                                            if (settings.logoColor != 0L) Color(settings.logoColor).copy(alpha = 0.22f)
-                                            else Color.Transparent
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) { Text(settings.logoEmoji, fontSize = 52.sp) }
-                                else -> Image(
-                                    painter = painterResource(id = R.drawable.ic_dompetku_logo),
-                                    contentDescription = "Ganti logo",
-                                    colorFilter = if (settings.lightTheme) invertFilter else null,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .alpha(0.24f)
-                                )
-                            }
-                        }
+                        HeroLogo(
+                            settings,
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            onClick = Modifier.clickable { editingLogo = true }
+                        )
 
                         Column {
                             Text(

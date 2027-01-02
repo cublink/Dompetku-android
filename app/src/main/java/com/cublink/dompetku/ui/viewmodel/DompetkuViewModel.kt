@@ -350,6 +350,39 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         return res.copy(categoryHint = guess)
     }
 
+    /** "Bayar hutang KUR" = transfer ke aset Hutang, bukan pengeluaran. Pencairan pinjaman kebalikannya. */
+    private fun applyDebt(input: String, results: List<ParsedTransactionResult>): List<ParsedTransactionResult> {
+        val active = assets.value.filterNot { it.archived }
+        val (debts, others) = active.partition { it.type == AssetType.DEBT }
+        val names = active.associate { it.id to it.name }
+        val history = transactions.value.map { it.transaction }
+            .filter { it.type == TransactionType.TRANSFER }
+            .sortedByDescending { it.timestamp }
+        fun debtId(name: String) = debts.firstOrNull { it.name == name }?.id
+
+        return results.map { res ->
+            val intent = AiMemory.detectDebt(
+                input = if (results.size == 1) input else res.note,
+                assets = others.map { it.name },
+                debts = debts.map { it.name },
+                lastPaidFrom = { debt -> names[history.firstOrNull { it.toAssetId == debtId(debt) }?.assetId] },
+                lastPaidTo = { debt -> names[history.firstOrNull { it.assetId == debtId(debt) }?.toAssetId] }
+            ) ?: return@map res
+            if (debts.isEmpty()) {
+                return@map res.copy(warning = "Belum ada aset Hutang. Tambahkan dulu di menu Aset.")
+            }
+            val debt = intent.debt.orEmpty()
+            val other = intent.other.orEmpty()
+            res.copy(
+                type = TransactionType.TRANSFER,
+                categoryHint = "",
+                assetHint = if (intent.payment) other else debt,
+                toAssetHint = if (intent.payment) debt else other,
+                pickDebt = intent.debt == null
+            )
+        }
+    }
+
     suspend fun parseTextOrVoice(input: String, typeHint: TransactionType): List<ParsedTransactionResult> {
         _isBusy.value = true
         return try {
@@ -368,7 +401,7 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
             val typed = if (AiMemory.isBareAmount(input)) {
                 results.map { it.copy(type = typeHint, note = "") }
             } else results
-            applyMemory(typed.map { fixCategoryType(it) })
+            applyMemory(applyDebt(input, typed.map { fixCategoryType(it) }))
         } finally {
             _isBusy.value = false
         }
