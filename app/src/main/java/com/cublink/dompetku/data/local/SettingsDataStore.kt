@@ -46,6 +46,13 @@ object AvailableAiModels {
 
 class SettingsDataStore(private val context: Context) {
 
+    private fun spans(text: String?): List<Pair<Long, Long>> =
+        text.orEmpty().split(",").mapNotNull {
+            val start = it.substringBefore(':').toLongOrNull() ?: 0L
+            val end = it.substringAfter(':', "").toLongOrNull() ?: 0L
+            if (start > 0L && end > start) start to end else null
+        }
+
     private fun idSet(text: String?): Set<Long> =
         text.orEmpty().split(",").mapNotNull { it.toLongOrNull() }.toSet()
 
@@ -70,6 +77,8 @@ class SettingsDataStore(private val context: Context) {
         val PLAN_BUSINESS = stringPreferencesKey("plan_business_categories")
         val PLAN_PERIOD_START = longPreferencesKey("plan_period_start")
         val PLAN_PERIOD_END = longPreferencesKey("plan_period_end")
+        val PLAN_PAYDAY = intPreferencesKey("plan_payday")
+        val PLAN_CORRECTIONS = stringPreferencesKey("plan_corrections")
         val GOOGLE_WEB_CLIENT_ID = stringPreferencesKey("google_web_client_id")
         val LIGHT_THEME = booleanPreferencesKey("light_theme")
         val LOGO_EMOJI = stringPreferencesKey("logo_emoji")
@@ -100,8 +109,11 @@ class SettingsDataStore(private val context: Context) {
                 debtPercent = prefs[Keys.PLAN_DEBT] ?: 30,
                 requiredCategories = idSet(prefs[Keys.PLAN_REQUIRED]),
                 businessCategories = idSet(prefs[Keys.PLAN_BUSINESS]),
-                periodStart = prefs[Keys.PLAN_PERIOD_START] ?: 0L,
-                periodEnd = prefs[Keys.PLAN_PERIOD_END] ?: 0L
+                payday = prefs[Keys.PLAN_PAYDAY] ?: 25,
+                corrections = spans(prefs[Keys.PLAN_CORRECTIONS]).ifEmpty {
+                    // Koreksi dari versi 3.3 yang hanya menyimpan satu periode
+                    spans("${prefs[Keys.PLAN_PERIOD_START] ?: 0L}:${prefs[Keys.PLAN_PERIOD_END] ?: 0L}")
+                }
             ),
             googleWebClientId = prefs[Keys.GOOGLE_WEB_CLIENT_ID] ?: "",
             lightTheme = prefs[Keys.LIGHT_THEME] ?: false,
@@ -183,8 +195,10 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.PLAN_DEBT] = plan.debtPercent.coerceIn(0, 100)
             it[Keys.PLAN_REQUIRED] = plan.requiredCategories.joinToString(",")
             it[Keys.PLAN_BUSINESS] = plan.businessCategories.joinToString(",")
-            it[Keys.PLAN_PERIOD_START] = plan.periodStart
-            it[Keys.PLAN_PERIOD_END] = plan.periodEnd
+            it[Keys.PLAN_PAYDAY] = plan.payday.coerceIn(1, 31)
+            it[Keys.PLAN_CORRECTIONS] = plan.corrections.joinToString(",") { span -> "${span.first}:${span.second}" }
+            it.remove(Keys.PLAN_PERIOD_START)
+            it.remove(Keys.PLAN_PERIOD_END)
         }
     }
 

@@ -22,22 +22,31 @@ object ReportMath {
     }
 
     /**
-     * Dua rentang yang adil untuk dibandingkan. Bulan berjalan dibandingkan dengan bulan lalu
-     * hanya sampai tanggal yang sama; bulan yang sudah lewat dibandingkan penuh.
+     * Dua rentang yang adil untuk dibandingkan. Periode berjalan dibandingkan dengan periode lalu
+     * hanya sebanyak hari yang sudah lewat; periode yang sudah selesai dibandingkan penuh.
      */
-    fun compareRanges(offset: Int, now: Long): Pair<LongRange, LongRange> {
-        val current = monthRange(offset, now)
-        val previous = monthRange(offset - 1, now)
-        if (offset != 0) return current to previous
-        val day = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.DAY_OF_MONTH)
+    fun compareRanges(current: LongRange, previous: LongRange, ongoing: Boolean, now: Long): Pair<LongRange, LongRange> {
+        if (!ongoing) return current to previous
+        val days = elapsedDays(current.first, now)
         fun cut(range: LongRange): LongRange {
             val end = Calendar.getInstance().apply {
                 timeInMillis = range.first
-                add(Calendar.DAY_OF_MONTH, day)
+                add(Calendar.DAY_OF_MONTH, days)
             }.timeInMillis
             return range.first..minOf(end - 1, range.last)
         }
         return cut(current) to cut(previous)
+    }
+
+    fun elapsedDays(start: Long, now: Long): Int {
+        val today = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return Math.round((today - start).toDouble() / (24L * 60 * 60 * 1000)).toInt() + 1
     }
 
     data class DebtProgress(

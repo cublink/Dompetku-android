@@ -1,5 +1,9 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.util.BudgetPlan
+import com.cublink.dompetku.util.BudgetMath
+import com.cublink.dompetku.data.local.entity.TransactionEntity
+import androidx.compose.foundation.lazy.LazyListScope
 import com.cublink.dompetku.ui.components.ScreenTitle
 import com.cublink.dompetku.util.Debt
 import com.cublink.dompetku.data.local.entity.AssetEntity
@@ -56,7 +60,6 @@ import com.cublink.dompetku.ui.components.HealthScoreCard
 import com.cublink.dompetku.ui.theme.ExpenseRed
 import com.cublink.dompetku.ui.theme.IncomeGreen
 import com.cublink.dompetku.util.CurrencyFormatter
-import java.util.Calendar
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TextButton
@@ -71,9 +74,8 @@ import java.util.Date
 import java.util.Locale
 
 enum class ReportPeriod(val label: String) {
-    TODAY("Hari Ini"),
-    WEEK("7 Hari"),
-    MONTH("Bulanan"),
+    SALARY("Periode Gaji"),
+    CALENDAR("Bulan Kalender"),
     ALL("Semua")
 }
 
@@ -91,33 +93,37 @@ private val chartPalette = listOf(
 fun ReportsScreen(
     transactions: List<TransactionWithDetails>,
     assets: List<AssetEntity>,
+    plan: BudgetPlan,
+    onEditTransaction: (TransactionEntity) -> Unit,
     onExportPdf: (String, List<TransactionWithDetails>) -> Unit,
     onExportCsv: (String, List<TransactionWithDetails>) -> Unit
 ) {
-    var period by remember { mutableStateOf(ReportPeriod.MONTH) }
-    var monthOffset by remember { mutableIntStateOf(0) }
+    var period by remember { mutableStateOf(ReportPeriod.SALARY) }
+    var offset by remember { mutableIntStateOf(0) }
     var openCategory by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     LaunchedEffect(Unit) { BalancePrivacy.load(context) }
 
     val now = System.currentTimeMillis()
-    val monthRange = ReportMath.monthRange(monthOffset, now)
-    val monthName = monthFormat().format(Date(monthRange.first))
-    val range: LongRange = when (period) {
-        ReportPeriod.TODAY -> Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis..Long.MAX_VALUE
-        ReportPeriod.WEEK -> (now - 7L * 24 * 60 * 60 * 1000)..Long.MAX_VALUE
-        ReportPeriod.MONTH -> monthRange
-        ReportPeriod.ALL -> 0L..Long.MAX_VALUE
-    }
-    val periodLabel = if (period == ReportPeriod.MONTH) monthName else period.label
+    val salaryTimes = transactions.filter {
+        it.transaction.type == TransactionType.INCOME &&
+            it.category?.name?.trim().equals(BudgetMath.SALARY_CATEGORY, ignoreCase = true)
+    }.map { it.transaction.timestamp }
 
-    // Rentang WEEK bergeser tiap milidetik, jadi kuncinya periode dan bulan, bukan rentangnya
-    val filtered = remember(transactions, period, monthRange.first) {
+    fun rangeAt(index: Int): LongRange = if (period == ReportPeriod.SALARY) {
+        val p = BudgetMath.period(now, salaryTimes, plan.payday, plan.corrections, index)
+        p.start until p.end
+    } else ReportMath.monthRange(index, now)
+
+    fun labelOf(range: LongRange): String = if (period == ReportPeriod.SALARY) {
+        "${shortDay(range.first)} – ${fullDay(range.last)}"
+    } else monthFormat().format(Date(range.first))
+
+    val range: LongRange = if (period == ReportPeriod.ALL) 0L..Long.MAX_VALUE else rangeAt(offset)
+    val periodLabel = if (period == ReportPeriod.ALL) period.label else labelOf(range)
+    val ongoing = period != ReportPeriod.ALL && offset == 0
+
+    val filtered = remember(transactions, range.first, range.last) {
         transactions.filter { it.transaction.timestamp in range }
     }
 
@@ -130,13 +136,8 @@ fun ReportsScreen(
     val totalIncome = filtered.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount }
     val totalExpense = filtered.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
 
-    val expenseByCategory = remember(filtered) {
-        filtered.filter { it.transaction.type == TransactionType.EXPENSE }
-            .groupBy { it.category?.name ?: "Lainnya" }
-            .mapValues { (_, list) -> list.sumOf { it.transaction.amount } }
-            .entries
-            .sortedByDescending { it.value }
-    }
+    val expenseByCategory = remember(filtered) { byCategory(filtered, TransactionType.EXPENSE) }
+    val incomeByCategory = remember(filtered) { byCategory(filtered, TransactionType.INCOME) }
 
     val animProgress by animateFloatAsState(
         targetValue = if (expenseByCategory.isNotEmpty()) 1f else 0f,
@@ -159,110 +160,81 @@ fun ReportsScreen(
                 ReportPeriod.entries.forEach { p ->
                     FilterChip(
                         selected = period == p,
-                        onClick = { period = p },
+                        onClick = {
+                            period = p
+                            offset = 0
+                            openCategory = null
+                        },
                         label = { Text(p.label) }
                     )
                 }
             }
-        }
-
-        if (period == ReportPeriod.MONTH) {
-            item {
+            if (period != ReportPeriod.ALL) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = { monthOffset-- }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
-                    Text(monthName, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-                    TextButton(onClick = { monthOffset++ }, enabled = monthOffset < 0) {
+                    TextButton(onClick = { offset-- }) { Text("‹", style = MaterialTheme.typography.titleLarge) }
+                    Text(periodLabel, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    TextButton(onClick = { offset++ }, enabled = offset < 0) {
                         Text("›", style = MaterialTheme.typography.titleLarge)
                     }
                 }
             }
-        }
-
-        item {
-            ReportCard("Arus Uang · $periodLabel") {
-                val surplus = totalIncome - totalExpense
-                MoneyRow("Pemasukan", CurrencyFormatter.formatRupiah(totalIncome), IncomeGreen)
-                MoneyRow("Pengeluaran", CurrencyFormatter.formatRupiah(totalExpense), ExpenseRed)
-                MoneyRow(
-                    if (surplus >= 0) "Surplus" else "Defisit",
-                    CurrencyFormatter.formatRupiah(surplus),
-                    if (surplus >= 0) IncomeGreen else ExpenseRed,
-                    bold = true
-                )
-                if (debtIds.isNotEmpty()) {
-                    val net = surplus - debtPaid + disbursed
-                    HorizontalDivider()
-                    MoneyRow("Bayar pokok hutang", CurrencyFormatter.formatRupiah(-debtPaid))
-                    MoneyRow("Pencairan pinjaman", CurrencyFormatter.formatRupiah(disbursed))
-                    MoneyRow(
-                        "Sisa uang bersih",
-                        CurrencyFormatter.formatRupiah(net),
-                        if (net >= 0) IncomeGreen else ExpenseRed,
-                        bold = true
-                    )
-                }
-                if (period == ReportPeriod.MONTH) {
-                    HorizontalDivider()
-                    MonthComparison(transactions, monthOffset, now)
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { BalancePrivacy.toggle(context) }) {
+                    Text(if (BalancePrivacy.hidden) "Tampilkan angka" else "Sembunyikan angka")
                 }
             }
         }
 
         item {
-            val selected = if (period == ReportPeriod.MONTH) monthOffset else 0
-            ReportCard("Grafik 6 Bulan") {
-                SixMonthChart(transactions, selected, now) { offset ->
-                    period = ReportPeriod.MONTH
-                    monthOffset = offset
-                }
-            }
-        }
-
-        item {
-            val active = assets.filterNot { it.archived }
-            val owned = active.filter { it.type != AssetType.DEBT }.sumOf { it.balance }
-            val owed = -active.filter { it.type == AssetType.DEBT }.sumOf { it.balance }
-            fun money(value: Long) =
-                if (BalancePrivacy.hidden) "Rp ••••••" else CurrencyFormatter.formatRupiah(value)
-
-            ReportCard("Posisi Kekayaan · saat ini", onClick = { BalancePrivacy.toggle(context) }) {
-                MoneyRow("Aset", money(owned), IncomeGreen)
-                MoneyRow("Hutang", money(owed), ExpenseRed)
+            ReportCard("Ringkasan") {
+                val left = totalIncome - totalExpense - debtPaid + disbursed
+                MoneyRow("Pemasukan", money(totalIncome), IncomeGreen)
+                MoneyRow("Pengeluaran", money(totalExpense), ExpenseRed)
+                if (debtIds.isNotEmpty()) MoneyRow("Bayar hutang", money(debtPaid))
+                if (disbursed > 0L) MoneyRow("Pencairan pinjaman", money(disbursed))
                 HorizontalDivider()
-                MoneyRow(
-                    "Kekayaan bersih",
-                    money(owned - owed),
-                    if (owned - owed >= 0) IncomeGreen else ExpenseRed,
-                    bold = true
-                )
-                Text(
-                    if (BalancePrivacy.hidden) "Ketuk untuk menampilkan" else "Ketuk untuk menyembunyikan",
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
-        }
-
-        val debts = assets.filter { it.type == AssetType.DEBT && !it.archived }.mapNotNull { asset ->
-            val payments = transactions
-                .filter { Debt.isPayment(it.transaction, debtIds) && it.transaction.toAssetId == asset.id }
-                .map { it.transaction.timestamp to it.transaction.amount }
-            val progress = ReportMath.debtProgress(asset.balance, payments, now)
-            if (progress.remaining == 0L && progress.paid == 0L) null else asset to progress
-        }
-        if (debts.isNotEmpty()) {
-            item {
-                ReportCard("Progres Lunas Hutang") {
-                    debts.forEach { (asset, progress) ->
-                        DebtProgressRow(asset.name, progress)
-                    }
+                MoneyRow("Sisa uang", money(left), if (left >= 0) IncomeGreen else ExpenseRed, bold = true)
+                if (period == ReportPeriod.SALARY && totalIncome == 0L) {
                     Text(
-                        "Dihitung dari pembayaran yang tercatat di aplikasi.",
+                        "Belum ada pemasukan di periode ini. Catat gaji dengan kategori Gaji.",
                         style = MaterialTheme.typography.labelSmall
                     )
+                }
+            }
+        }
+
+        if (period != ReportPeriod.ALL) {
+            item {
+                ReportCard("Dibanding periode lalu") {
+                    val (current, previous) = ReportMath.compareRanges(range, rangeAt(offset - 1), ongoing, now)
+                    PeriodComparison(
+                        transactions, current, previous,
+                        labelOf(rangeAt(offset - 1)),
+                        if (ongoing) ReportMath.elapsedDays(range.first, now) else null
+                    )
+                }
+            }
+        }
+
+        item {
+            val selected = if (period == ReportPeriod.ALL) 0 else offset
+            ReportCard(if (period == ReportPeriod.SALARY) "Grafik 6 Periode" else "Grafik 6 Bulan") {
+                SixPeriodChart(
+                    transactions = transactions,
+                    selected = selected,
+                    rangeAt = { rangeAt(it) },
+                    // Periode gaji dinamai menurut bulan tempat ia berakhir
+                    nameOf = {
+                        SimpleDateFormat("MMM", Locale("id", "ID"))
+                            .format(Date(if (period == ReportPeriod.SALARY) it.last else it.first))
+                    }
+                ) { index ->
+                    if (period == ReportPeriod.ALL) period = ReportPeriod.CALENDAR
+                    offset = index
                 }
             }
         }
@@ -306,7 +278,7 @@ fun ReportsScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("Total Keluar", style = MaterialTheme.typography.labelSmall)
                                 Text(
-                                    CurrencyFormatter.formatRupiah(totalExpense),
+                                    money(totalExpense),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -315,70 +287,58 @@ fun ReportsScreen(
                 }
             }
 
-            val percents = wholePercents(expenseByCategory.map { it.value })
-            items(expenseByCategory.withIndex().toList(), key = { it.value.key }) { indexed ->
-                val idx = indexed.index
-                val (catName, amount) = indexed.value
-                val pct = if (totalExpense > 0) amount.toFloat() / totalExpense.toFloat() else 0f
-                val color = chartPalette[idx % chartPalette.size]
+            categoryItems("out", expenseByCategory, chartPalette, filtered, TransactionType.EXPENSE,
+                animProgress, openCategory, { openCategory = it }, onEditTransaction)
+        }
 
-                val open = openCategory == catName
+        if (incomeByCategory.isNotEmpty() && totalIncome > 0L) {
+            item {
+                Text("Pemasukan per Kategori", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            }
+            categoryItems("in", incomeByCategory, chartPalette, filtered, TransactionType.INCOME,
+                1f, openCategory, { openCategory = it }, onEditTransaction)
+        }
 
-                Card(
-                    onClick = { openCategory = if (open) null else catName },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(catName, fontWeight = FontWeight.SemiBold)
-                            }
-                            Text(
-                                "${CurrencyFormatter.formatRupiah(amount)} (${percents[idx]}%)",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(
-                            progress = { pct * animProgress },
-                            color = color,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        val items = filtered.filter {
-                            it.transaction.type == TransactionType.EXPENSE &&
-                                (it.category?.name ?: "Lainnya") == catName
-                        }.sortedByDescending { it.transaction.timestamp }
-                        Text(
-                            if (open) "Tutup ▴" else "${items.size} transaksi ▾",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (open) {
-                            items.forEach { CategoryTransactionRow(it) }
-                        }
+        val debts = assets.filter { it.type == AssetType.DEBT && !it.archived }.mapNotNull { asset ->
+            val payments = transactions
+                .filter { Debt.isPayment(it.transaction, debtIds) && it.transaction.toAssetId == asset.id }
+                .map { it.transaction.timestamp to it.transaction.amount }
+            val progress = ReportMath.debtProgress(asset.balance, payments, now)
+            if (progress.remaining == 0L && progress.paid == 0L) null else asset to progress
+        }
+        if (debts.isNotEmpty()) {
+            item {
+                ReportCard("Progres Lunas Hutang") {
+                    debts.forEach { (asset, progress) ->
+                        DebtProgressRow(asset.name, progress)
                     }
+                    Text(
+                        "Dihitung dari pembayaran yang tercatat di aplikasi.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
             }
         }
 
         item {
-            HealthScoreCard(transactions, debtIds, if (period == ReportPeriod.MONTH) monthOffset else 0)
+            val active = assets.filterNot { it.archived }
+            val owned = active.filter { it.type != AssetType.DEBT }.sumOf { it.balance }
+            val owed = -active.filter { it.type == AssetType.DEBT }.sumOf { it.balance }
+            ReportCard("Posisi Kekayaan · saat ini") {
+                MoneyRow("Aset", money(owned), IncomeGreen)
+                MoneyRow("Hutang", money(owed), ExpenseRed)
+                HorizontalDivider()
+                MoneyRow(
+                    "Kekayaan bersih",
+                    money(owned - owed),
+                    if (owned - owed >= 0) IncomeGreen else ExpenseRed,
+                    bold = true
+                )
+            }
+        }
+
+        item {
+            HealthScoreCard(filtered, debtIds, periodLabel, ongoing)
         }
 
         item {
@@ -444,8 +404,13 @@ private fun MoneyRow(label: String, value: String, color: Color = Color.Unspecif
 }
 
 @Composable
-private fun MonthComparison(transactions: List<TransactionWithDetails>, monthOffset: Int, now: Long) {
-    val (currentRange, previousRange) = ReportMath.compareRanges(monthOffset, now)
+private fun PeriodComparison(
+    transactions: List<TransactionWithDetails>,
+    currentRange: LongRange,
+    previousRange: LongRange,
+    previousLabel: String,
+    days: Int?
+) {
     fun expensesIn(range: LongRange) = transactions.filter {
         it.transaction.type == TransactionType.EXPENSE && it.transaction.timestamp in range
     }
@@ -453,19 +418,13 @@ private fun MonthComparison(transactions: List<TransactionWithDetails>, monthOff
     val previous = expensesIn(previousRange)
     val currentTotal = current.sumOf { it.transaction.amount }
     val previousTotal = previous.sumOf { it.transaction.amount }
-    val until = if (monthOffset == 0) {
-        " (s.d. tanggal ${Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.DAY_OF_MONTH)})"
-    } else ""
 
     Text(
-        "Dibanding ${monthFormat().format(Date(previousRange.first))}$until",
+        previousLabel + if (days != null) " · sama-sama $days hari pertama" else "",
         style = MaterialTheme.typography.labelMedium
     )
     if (previousTotal == 0L) {
-        Text(
-            "Belum ada pengeluaran di periode pembanding.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        Text("Belum ada pengeluaran di periode pembanding.", style = MaterialTheme.typography.bodySmall)
         return
     }
 
@@ -473,33 +432,108 @@ private fun MonthComparison(transactions: List<TransactionWithDetails>, monthOff
     val percent = Math.round(kotlin.math.abs(diff) * 100.0 / previousTotal)
     Text(
         when {
-            diff > 0 -> "Pengeluaran naik $percent% (+${CurrencyFormatter.formatRupiah(diff)})"
-            diff < 0 -> "Pengeluaran turun $percent% (${CurrencyFormatter.formatRupiah(diff)})"
+            diff > 0 -> "Pengeluaran naik $percent% (+${money(diff)})"
+            diff < 0 -> "Pengeluaran turun $percent% (${money(diff)})"
             else -> "Pengeluaran sama persis"
         },
         color = if (diff > 0) ExpenseRed else IncomeGreen,
         fontWeight = FontWeight.Bold
     )
 
-    fun byCategory(list: List<TransactionWithDetails>) = list
-        .groupBy { it.category?.name ?: "Lainnya" }
-        .mapValues { (_, items) -> items.sumOf { it.transaction.amount } }
-    val before = byCategory(previous)
-    val rise = byCategory(current)
-        .mapValues { (name, amount) -> amount - (before[name] ?: 0L) }
-        .maxByOrNull { it.value }
-    if (rise != null && rise.value > 0L) {
+    val before = byCategory(previous, TransactionType.EXPENSE).toMap()
+    val rise = byCategory(current, TransactionType.EXPENSE)
+        .map { (name, amount) -> name to amount - (before[name] ?: 0L) }
+        .maxByOrNull { it.second }
+    if (rise != null && rise.second > 0L) {
         Text(
-            "Kenaikan terbesar: ${rise.key} (+${CurrencyFormatter.formatRupiah(rise.value)})",
+            "Kenaikan terbesar: ${rise.first} (+${money(rise.second)})",
             style = MaterialTheme.typography.bodySmall
         )
     }
 }
 
+private fun byCategory(list: List<TransactionWithDetails>, type: TransactionType): List<Pair<String, Long>> =
+    list.filter { it.transaction.type == type }
+        .groupBy { it.category?.name ?: "Lainnya" }
+        .map { (name, items) -> name to items.sumOf { it.transaction.amount } }
+        .sortedByDescending { it.second }
+
+/** Semua nominal di Laporan lewat sini supaya bisa disembunyikan sekaligus. */
+private fun money(value: Long): String =
+    if (BalancePrivacy.hidden) "Rp ••••••" else CurrencyFormatter.formatRupiah(value)
+
+private fun shortDay(time: Long) = SimpleDateFormat("d MMM", Locale("id", "ID")).format(Date(time))
+
+private fun fullDay(time: Long) = SimpleDateFormat("d MMM yyyy", Locale("id", "ID")).format(Date(time))
+
+/** Satu kartu per kategori; ketuk untuk membuka transaksinya, ketuk transaksi untuk mengedit. */
+private fun LazyListScope.categoryItems(
+    keyPrefix: String,
+    categories: List<Pair<String, Long>>,
+    palette: List<Color>,
+    transactions: List<TransactionWithDetails>,
+    type: TransactionType,
+    progress: Float,
+    openCategory: String?,
+    onToggle: (String?) -> Unit,
+    onEdit: (TransactionEntity) -> Unit
+) {
+    val total = categories.sumOf { it.second }
+    val percents = wholePercents(categories.map { it.second })
+    items(categories.withIndex().toList(), key = { "$keyPrefix:${it.value.first}" }) { indexed ->
+        val (name, amount) = indexed.value
+        val color = palette[indexed.index % palette.size]
+        val key = "$keyPrefix:$name"
+        val open = openCategory == key
+
+        Card(
+            onClick = { onToggle(if (open) null else key) },
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(color))
+                        Spacer(Modifier.width(8.dp))
+                        Text(name, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text("${money(amount)} (${percents[indexed.index]}%)", fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { if (total > 0L) amount.toFloat() / total * progress else 0f },
+                    color = color,
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
+                )
+                Spacer(Modifier.height(6.dp))
+                val items = transactions.filter {
+                    it.transaction.type == type && (it.category?.name ?: "Lainnya") == name
+                }.sortedByDescending { it.transaction.timestamp }
+                Text(
+                    if (open) "Tutup ▴" else "${items.size} transaksi ▾",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (open) {
+                    items.forEach { item -> CategoryTransactionRow(item) { onEdit(item.transaction) } }
+                }
+            }
+        }
+    }
+}
+
 @Composable
-private fun CategoryTransactionRow(item: TransactionWithDetails) {
+private fun CategoryTransactionRow(item: TransactionWithDetails, onClick: () -> Unit) {
     val tx = item.transaction
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+        modifier = Modifier.clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Spacer(Modifier.height(2.dp))
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -509,27 +543,28 @@ private fun CategoryTransactionRow(item: TransactionWithDetails) {
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
-                    "${CurrencyFormatter.formatDateTime(tx.timestamp)} · Dari: ${item.asset?.name ?: "-"}",
+                    "${CurrencyFormatter.formatDateTime(tx.timestamp)} · ${if (tx.type == TransactionType.INCOME) "Ke" else "Dari"}: ${item.asset?.name ?: "-"}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Text(CurrencyFormatter.formatRupiah(tx.amount), fontWeight = FontWeight.SemiBold)
+            Text(money(tx.amount), fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
-private fun SixMonthChart(
+private fun SixPeriodChart(
     transactions: List<TransactionWithDetails>,
     selected: Int,
-    now: Long,
+    rangeAt: (Int) -> LongRange,
+    nameOf: (LongRange) -> String,
     onSelect: (Int) -> Unit
 ) {
-    // Jendela diam di 6 bulan terakhir; baru bergeser kalau bulan yang dipilih lebih lama dari itu
+    // Jendela diam di 6 periode terakhir; baru bergeser kalau yang dipilih lebih lama dari itu
     val last = if (selected >= -5) 0 else selected
     val months = (last - 5..last).map { offset ->
-        val range = ReportMath.monthRange(offset, now)
+        val range = rangeAt(offset)
         var income = 0L
         var expense = 0L
         transactions.forEach {
@@ -548,7 +583,7 @@ private fun SixMonthChart(
         Text("■ Pengeluaran", style = MaterialTheme.typography.labelSmall, color = ExpenseRed)
     }
     Text(
-        "Tertinggi ${CurrencyFormatter.formatRupiah(if (highest == 1L) 0L else highest)}",
+        "Tertinggi ${money(if (highest == 1L) 0L else highest)}",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -576,8 +611,7 @@ private fun SixMonthChart(
                     ChartBar(expense.toFloat() / highest, ExpenseRed)
                 }
                 Text(
-                    SimpleDateFormat("MMM", Locale("id", "ID"))
-                        .format(Date(ReportMath.monthRange(offset, now).first)),
+                    nameOf(rangeAt(offset)),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (isSelected) FontWeight.Bold else null
                 )
@@ -616,15 +650,15 @@ private fun DebtProgressRow(name: String, progress: ReportMath.DebtProgress) {
             modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
         )
         Text(
-            "Terbayar ${CurrencyFormatter.formatRupiah(progress.paid)} · " +
-                "sisa ${CurrencyFormatter.formatRupiah(progress.remaining)}",
+            "Terbayar ${money(progress.paid)} · " +
+                "sisa ${money(progress.remaining)}",
             style = MaterialTheme.typography.bodySmall
         )
         if (progress.remaining > 0L) {
             val estimate = when {
                 progress.paid == 0L -> "Belum ada pembayaran, perkiraan lunas belum bisa dihitung."
                 progress.payoffAt == null -> "Dengan laju sekarang, lunasnya masih lebih dari 50 tahun."
-                else -> "Rata-rata ${CurrencyFormatter.formatRupiah(progress.averagePerMonth)}/bulan · " +
+                else -> "Rata-rata ${money(progress.averagePerMonth)}/bulan · " +
                     "perkiraan lunas ${monthFormat().format(Date(progress.payoffAt))}"
             }
             Text(estimate, style = MaterialTheme.typography.bodySmall)

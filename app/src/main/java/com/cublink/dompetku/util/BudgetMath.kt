@@ -14,14 +14,14 @@ data class BudgetPlan(
     val requiredCategories: Set<Long> = emptySet(),
     /** Kategori biaya usaha: dipotong dari pendapatan tidak tetap, bukan dari jatah belanja. */
     val businessCategories: Set<Long> = emptySet(),
-    /** Koreksi manual periode berjalan (awal hari, akhir eksklusif); 0 = otomatis. */
-    val periodStart: Long = 0L,
-    val periodEnd: Long = 0L
+    /** Tanggal gajian 1-31; bulan yang lebih pendek memakai hari terakhirnya. */
+    val payday: Int = 25,
+    /** Koreksi manual per periode: (awal hari, akhir eksklusif). Disimpan supaya riwayat tidak bergeser. */
+    val corrections: List<Pair<Long, Long>> = emptyList()
 )
 
 object BudgetMath {
     const val SALARY_CATEGORY = "Gaji"
-    private const val PAYDAY = 25
     private fun Record.inCategory(name: String) = category.trim().equals(name, ignoreCase = true)
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
@@ -84,14 +84,14 @@ object BudgetMath {
     }
 
     /**
-     * Awal periode untuk gajian di bulan (bulan [now] + [offset]). Tanggal 25, mundur ke Jumat kalau
-     * jatuh di akhir pekan. Kalau gaji dicatat lebih awal (libur nasional), pakai tanggal catatannya.
+     * Awal periode untuk gajian di bulan (bulan [now] + [offset]). Mundur ke Jumat kalau jatuh di
+     * akhir pekan. Kalau gaji dicatat lebih awal (libur nasional), pakai tanggal catatannya.
      */
-    private fun periodStart(now: Long, offset: Int, salaryTimes: List<Long>): Long {
+    private fun periodStart(now: Long, offset: Int, payday: Int, salaryTimes: List<Long>): Long {
         val cal = startOfDay(now).apply {
             set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, offset)
-            set(Calendar.DAY_OF_MONTH, PAYDAY)
+            set(Calendar.DAY_OF_MONTH, payday.coerceIn(1, getActualMaximum(Calendar.DAY_OF_MONTH)))
         }
         when (cal.get(Calendar.DAY_OF_WEEK)) {
             Calendar.SATURDAY -> cal.add(Calendar.DAY_OF_MONTH, -1)
@@ -103,24 +103,32 @@ object BudgetMath {
         return recorded?.let { startOfDay(it).timeInMillis } ?: planned
     }
 
-    fun period(now: Long, salaryTimes: List<Long>, manualStart: Long = 0L, manualEnd: Long = 0L): Period {
-        val starts = (-2..3).map { periodStart(now, it, salaryTimes) }
-        val index = starts.indexOfLast { it <= now }
-        var start = starts[index]
-        var end = starts[index + 1]
+    private fun shiftDays(time: Long, days: Int): Long =
+        startOfDay(time).apply { add(Calendar.DAY_OF_MONTH, days) }.timeInMillis
 
-        if (manualStart > 0L && manualEnd > manualStart) {
-            if (now >= manualStart && now < manualEnd) {
-                start = manualStart
-                end = manualEnd
-            } else if (now >= manualEnd && start < manualEnd) {
-                // Menyambung periode manual; lewati gajian yang terlalu dekat supaya tidak jadi periode mini
-                start = manualEnd
-                val minimumEnd = startOfDay(manualEnd).apply { add(Calendar.DAY_OF_MONTH, 10) }.timeInMillis
-                end = starts.first { it > minimumEnd }
-            }
+    /** Periode ke-[offset] dihitung dari periode berjalan (0 = sekarang, -1 = sebelumnya). */
+    fun period(
+        now: Long,
+        salaryTimes: List<Long>,
+        payday: Int = 25,
+        corrections: List<Pair<Long, Long>> = emptyList(),
+        offset: Int = 0
+    ): Period {
+        val starts = (minOf(offset, 0) - 4..4).map { periodStart(now, it, payday, salaryTimes) }.toMutableList()
+        // Koreksi manual menggantikan gajian otomatis di dekatnya, supaya tidak jadi periode mini
+        corrections.forEach { (start, end) ->
+            val from = shiftDays(start, -10)
+            val until = shiftDays(end, 10)
+            starts.removeAll { it in from..until }
         }
-
+        corrections.forEach { (start, end) ->
+            starts += start
+            starts += end
+        }
+        val bounds = starts.distinct().sorted()
+        val index = bounds.indexOfLast { it <= now } + offset
+        val start = bounds[index]
+        val end = bounds[index + 1]
         fun days(from: Long, to: Long) = Math.round((to - from).toDouble() / DAY_MS).toInt()
         return Period(start, end, days(start, end), days(start, startOfDay(now).timeInMillis) + 1)
     }
@@ -146,8 +154,8 @@ object BudgetMath {
         val period = period(
             now,
             records.filter { it.kind == Kind.INCOME && it.inCategory(SALARY_CATEGORY) }.map { it.time },
-            plan.periodStart,
-            plan.periodEnd
+            plan.payday,
+            plan.corrections
         )
         val current = records.filter { it.time in period }
         val incomes = current.filter { it.kind == Kind.INCOME }

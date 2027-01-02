@@ -24,30 +24,22 @@ import androidx.compose.ui.unit.dp
 import com.cublink.dompetku.data.local.entity.TransactionWithDetails
 import com.cublink.dompetku.ui.theme.ExpenseRed
 import com.cublink.dompetku.ui.theme.IncomeGreen
+import com.cublink.dompetku.util.BalancePrivacy
 import com.cublink.dompetku.util.CashFlow
 import com.cublink.dompetku.util.FinancialHealth
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Locale
 
 private val Amber = Color(0xFFF59E0B)
+private val amountPattern = Regex("Rp[\\s\\u00A0]*\\d[\\d.]*\\d|Rp[\\s\\u00A0]*\\d")
 
 @Composable
 fun HealthScoreCard(
     transactions: List<TransactionWithDetails>,
     debtIds: Set<Long>,
-    monthOffset: Int
+    periodLabel: String,
+    provisional: Boolean
 ) {
-    val month = Calendar.getInstance().apply {
-        set(Calendar.DAY_OF_MONTH, 1)
-        add(Calendar.MONTH, monthOffset)
-    }
-    val report = remember(transactions, debtIds, monthOffset) {
-        val flows = transactions.filter {
-            val date = Calendar.getInstance().apply { timeInMillis = it.transaction.timestamp }
-            date.get(Calendar.YEAR) == month.get(Calendar.YEAR) &&
-                date.get(Calendar.MONTH) == month.get(Calendar.MONTH)
-        }.map {
+    val report = remember(transactions, debtIds) {
+        val flows = transactions.map {
             // Bayar hutang bukan pengeluaran di laporan, tapi tetap dihitung sebagai cicilan di skor
             if (Debt.isPayment(it.transaction, debtIds)) {
                 CashFlow(TransactionType.EXPENSE, it.transaction.amount, "Cicilan", it.transaction.note)
@@ -69,15 +61,19 @@ fun HealthScoreCard(
                 "Skor Kesehatan Keuangan",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
             )
-            Text(
-                SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(month.time),
-                style = MaterialTheme.typography.labelMedium
-            )
+            Text(periodLabel, style = MaterialTheme.typography.labelMedium)
+            if (provisional && report != null) {
+                Text(
+                    "Skor sementara: periodenya belum selesai, angkanya masih akan berubah.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Amber
+                )
+            }
 
             if (report == null) {
                 Text(
-                    "Belum ada pemasukan di bulan ini, jadi skor belum bisa dihitung. " +
-                        "Catat pemasukan atau pilih bulan sebelumnya di atas.",
+                    "Belum ada pemasukan di periode ini, jadi skor belum bisa dihitung. " +
+                        "Catat pemasukan atau pilih periode sebelumnya di atas.",
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
@@ -99,7 +95,10 @@ fun HealthScoreCard(
                 RatioRow("Cicilan utang", report.debtRatio, "ideal ≤ 30%", report.debtRatio <= 0.3)
 
                 Text("Rekomendasi", fontWeight = FontWeight.SemiBold)
-                report.advice.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                report.advice.forEach {
+                    val text = if (BalancePrivacy.hidden) it.replace(amountPattern, "Rp ••••••") else it
+                    Text("• $text", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }

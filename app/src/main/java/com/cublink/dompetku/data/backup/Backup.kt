@@ -38,7 +38,11 @@ object BackupCodec {
                         .put("debtPercent", it.debtPercent)
                         .put("requiredCategories", JSONArray(it.requiredCategories.toList()))
                         .put("businessCategories", JSONArray(it.businessCategories.toList()))
-                        .put("periodStart", it.periodStart).put("periodEnd", it.periodEnd)
+                        .put("payday", it.payday)
+                        .put(
+                            "corrections",
+                            JSONArray(it.corrections.map { span -> JSONArray(listOf(span.first, span.second)) })
+                        )
                 )
             }
         }
@@ -63,6 +67,19 @@ object BackupCodec {
                 .put("toAssetId", it.toAssetId ?: JSONObject.NULL)
         }))
         .toString()
+
+    private fun JSONObject.spans(): List<Pair<Long, Long>> {
+        val array = optJSONArray("corrections")
+        if (array != null) {
+            return (0 until array.length()).map {
+                val span = array.getJSONArray(it)
+                span.getLong(0) to span.getLong(1)
+            }
+        }
+        val start = optLong("periodStart")
+        val end = optLong("periodEnd")
+        return if (start > 0L && end > start) listOf(start to end) else emptyList()
+    }
 
     private fun JSONObject.idSet(key: String): Set<Long> {
         val array = optJSONArray(key) ?: return emptySet()
@@ -130,8 +147,8 @@ object BackupCodec {
                 debtPercent = it.getInt("debtPercent"),
                 requiredCategories = it.idSet("requiredCategories"),
                 businessCategories = it.idSet("businessCategories"),
-                periodStart = it.optLong("periodStart"),
-                periodEnd = it.optLong("periodEnd")
+                payday = it.optInt("payday", 25),
+                corrections = it.spans()
             )
         }
 

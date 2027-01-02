@@ -440,10 +440,14 @@ fun BudgetScreen(
         PeriodDialog(
             start = period.start,
             lastDay = period.end - 1,
-            manual = plan.periodStart > 0L && period.start == plan.periodStart,
+            manual = plan.corrections.any { it.first == period.start },
             onDismiss = { editingPeriod = false },
             onSave = { start, end ->
-                onSavePlan(plan.copy(periodStart = start, periodEnd = end))
+                // start 0 = kembalikan otomatis; koreksi lama yang bertumpuk dibuang
+                val kept = plan.corrections.filterNot {
+                    it.first == period.start || (it.first < end && start < it.second)
+                }
+                onSavePlan(plan.copy(corrections = if (start > 0L) kept + (start to end) else kept))
                 editingPeriod = false
             }
         )
@@ -584,7 +588,7 @@ private fun PeriodDialog(
                 }
                 Text(
                     if (valid) {
-                        "Berlaku untuk periode ini. Periode berikutnya kembali otomatis."
+                        "Berlaku untuk periode ini dan disimpan. Periode berikutnya kembali otomatis."
                     } else "Periode harus mencakup hari ini.",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (valid) Color.Unspecified else Warning
@@ -678,11 +682,13 @@ private fun PlanDialog(
     var installment by remember { mutableStateOf(initial(plan.installment)) }
     var emergency by remember { mutableStateOf(plan.emergencyPercent.toString()) }
     var debt by remember { mutableStateOf(plan.debtPercent.toString()) }
+    var payday by remember { mutableStateOf(plan.payday.toString()) }
+    val paydayValue = payday.toIntOrNull() ?: 0
 
     val savingsValue = savings.toIntOrNull() ?: 0
     val emergencyValue = emergency.toIntOrNull() ?: 0
     val debtValue = debt.toIntOrNull() ?: 0
-    val valid = savingsValue <= 100 && emergencyValue + debtValue <= 100
+    val valid = savingsValue <= 100 && emergencyValue + debtValue <= 100 && paydayValue in 1..31
 
     @Composable
     fun NumberField(value: String, label: String, onChange: (String) -> Unit) {
@@ -705,6 +711,11 @@ private fun PlanDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 NumberField(income, "Pendapatan tetap per bulan (Rp)") { income = it }
+                NumberField(payday, "Tanggal gajian (1-31)") { payday = it.take(2) }
+                Text(
+                    "Mundur ke Jumat kalau jatuh di Sabtu atau Minggu. Isi 1 kalau gajian awal bulan.",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 NumberField(savings, "Target tabungan (%)") { savings = it }
                 NumberField(installment, "Cicilan per bulan (Rp)") { installment = it }
                 Text(
@@ -716,7 +727,7 @@ private fun PlanDialog(
                 NumberField(debt, "Tambahan bayar hutang (%)") { debt = it }
                 Text(
                     if (valid) "Sisanya bebas dipakai: ${100 - emergencyValue - debtValue}%"
-                    else "Persentase melebihi 100%.",
+                    else "Periksa tanggal gajian (1-31) dan persentase (maksimal 100%).",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (valid) Color.Unspecified else Warning
                 )
@@ -732,7 +743,8 @@ private fun PlanDialog(
                             savingsPercent = savingsValue,
                             installment = installment.toLongOrNull() ?: 0L,
                             emergencyPercent = emergencyValue,
-                            debtPercent = debtValue
+                            debtPercent = debtValue,
+                            payday = paydayValue
                         )
                     )
                 }
