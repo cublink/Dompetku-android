@@ -1,0 +1,4 @@
+<resources>
+    <string name="widget_budget_name">Jatah Harian</string>
+    <string name="widget_budget_desc">Sisa jatah belanja hari ini</string>
+</resources>
