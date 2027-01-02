@@ -264,7 +264,7 @@ fun ReportsScreen(
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 var startAngle = -90f
                                 expenseByCategory.forEachIndexed { idx, entry ->
-                                    val sweep = (entry.value.toFloat() / totalExpense.toFloat()) * 360f * animProgress
+                                    val sweep = (entry.second.toFloat() / totalExpense.toFloat()) * 360f * animProgress
                                     drawArc(
                                         color = chartPalette[idx % chartPalette.size],
                                         startAngle = startAngle,
