@@ -14,7 +14,7 @@ object AppPalette {
     var light by mutableStateOf(false)
 }
 
-private fun pick(dark: Long, light: Long) = Color(if (AppPalette.light) light else dark)
+internal fun pick(dark: Long, light: Long) = Color(if (AppPalette.light) light else dark)
 
 val ObsidianBg: Color get() = pick(0xFF0A0A0A, 0xFFF4F4F5)
 val CharcoalSurface: Color get() = pick(0xFF141414, 0xFFFFFFFF)

@@ -371,7 +371,7 @@ fun DompetkuRoot(vm: DompetkuViewModel = viewModel()) {
                         assets = assets,
                         plan = settings.budgetPlan,
                         onEditTransaction = { editingTx = it },
-                        onExportPdf = { label, list -> vm.exportReportPdf(context, label, list) },
+                        onExportPdf = { label, list, extras -> vm.exportReportPdf(context, label, list, extras) },
                         onExportCsv = { label, list -> vm.exportReportCsv(context, label, list) }
                     )
                     4 -> SettingsScreen(

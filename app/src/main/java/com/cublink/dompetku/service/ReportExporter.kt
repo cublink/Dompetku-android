@@ -2,16 +2,27 @@ package com.cublink.dompetku.service
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import com.cublink.dompetku.data.local.entity.AssetEntity
+import com.cublink.dompetku.data.model.AssetType
+import com.cublink.dompetku.data.model.transferUserNote
+import com.cublink.dompetku.util.CashFlow
+import com.cublink.dompetku.util.Debt
+import com.cublink.dompetku.util.FinancialHealth
+import com.cublink.dompetku.util.ReportMath
+import com.cublink.dompetku.util.wholePercents
 import com.cublink.dompetku.data.local.entity.TransactionWithDetails
 import com.cublink.dompetku.data.model.TransactionType
 import com.cublink.dompetku.util.CurrencyFormatter
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Bagian laporan PDF yang hitungannya mengikuti periode di menu Laporan. */
+data class PdfExtras(val trend: List<PdfTrend>, val comparison: String?, val elapsedDays: Int)
 
 object ReportExporter {
 
@@ -47,102 +58,135 @@ object ReportExporter {
         context: Context,
         periodLabel: String,
         assets: List<AssetEntity>,
-        transactions: List<TransactionWithDetails>
+        transactions: List<TransactionWithDetails>,
+        allTransactions: List<TransactionWithDetails>,
+        extras: PdfExtras
     ): Intent {
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         val file = File(dir, "Laporan_Dompetku_${System.currentTimeMillis()}.pdf")
 
-        val totalIncome = transactions.filter { it.transaction.type == TransactionType.INCOME }.sumOf { it.transaction.amount }
-        val totalExpense = transactions.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount }
-        val totalBalance = assets.sumOf { it.balance }
-
         val pdf = PdfDocument()
-        val pageWidth = 595
-        val pageHeight = 842
-        var pageNum = 1
-        var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-        var canvas = page.canvas
-
-        val titlePaint = Paint().apply {
-            color = Color.parseColor("#065F46")
-            textSize = 20f
-            isFakeBoldText = true
-        }
-        val subtitlePaint = Paint().apply {
-            color = Color.DKGRAY
-            textSize = 11f
-        }
-        val headerPaint = Paint().apply {
-            color = Color.BLACK
-            textSize = 12f
-            isFakeBoldText = true
-        }
-        val bodyPaint = Paint().apply {
-            color = Color.BLACK
-            textSize = 10f
-        }
-        val linePaint = Paint().apply {
-            color = Color.LTGRAY
-            strokeWidth = 1f
-        }
-
-        var y = 48f
-        canvas.drawText("LAPORAN KEUANGAN DOMPETKU", 40f, y, titlePaint)
-        y += 20f
-        canvas.drawText("Periode: $periodLabel  |  Dicetak: ${CurrencyFormatter.formatDateTime(System.currentTimeMillis())}", 40f, y, subtitlePaint)
-        y += 16f
-        canvas.drawLine(40f, y, 555f, y, linePaint)
-        y += 22f
-
-        canvas.drawText("Ringkasan", 40f, y, headerPaint)
-        y += 18f
-        canvas.drawText("Total Pemasukan : ${CurrencyFormatter.formatRupiah(totalIncome)}", 40f, y, bodyPaint)
-        y += 15f
-        canvas.drawText("Total Pengeluaran : ${CurrencyFormatter.formatRupiah(totalExpense)}", 40f, y, bodyPaint)
-        y += 15f
-        canvas.drawText("Selisih Bersih : ${CurrencyFormatter.formatRupiah(totalIncome - totalExpense)}", 40f, y, bodyPaint)
-        y += 15f
-        canvas.drawText("Total Saldo Aset Saat Ini : ${CurrencyFormatter.formatRupiah(totalBalance)}", 40f, y, headerPaint)
-        y += 24f
-
-        canvas.drawText("Daftar Transaksi", 40f, y, headerPaint)
-        y += 14f
-        canvas.drawLine(40f, y, 555f, y, linePaint)
-        y += 16f
-
-        transactions.forEach { item ->
-            if (y > pageHeight - 50) {
-                pdf.finishPage(page)
-                pageNum++
-                page = pdf.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
-                canvas = page.canvas
-                y = 48f
-            }
-            val tx = item.transaction
-            val sign = when (tx.type) {
-                TransactionType.INCOME -> "+"
-                TransactionType.EXPENSE -> "-"
-                TransactionType.TRANSFER -> "Transfer "
-                TransactionType.ADJUSTMENT -> "Penyesuaian "
-            }
-            val dt = CurrencyFormatter.formatDateTime(tx.timestamp)
-            val cat = item.category?.name ?: if (tx.type == TransactionType.TRANSFER) tx.note else "Lainnya"
-            val asset = item.asset?.name ?: "-"
-            val line1 = "$dt  |  $cat ($asset)  |  $sign${CurrencyFormatter.formatRupiah(tx.amount)}"
-            canvas.drawText(line1.take(88), 40f, y, bodyPaint)
-            y += 13f
-            if (tx.note.isNotBlank()) {
-                canvas.drawText("   Catatan: ${tx.note}".take(88), 40f, y, subtitlePaint)
-                y += 13f
-            }
-            y += 4f
-        }
-
-        pdf.finishPage(page)
+        var page: PdfDocument.Page? = null
+        ReportPdf(
+            report = buildReport(periodLabel, assets, transactions, allTransactions, extras),
+            money = CurrencyFormatter::formatRupiah,
+            newPage = { number ->
+                pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, number).create()).also { page = it }.canvas
+            },
+            finishPage = { pdf.finishPage(page) }
+        ).draw()
         FileOutputStream(file).use { pdf.writeTo(it) }
         pdf.close()
 
         return createShareIntent(context, file, "application/pdf", "Export PDF Laporan Dompetku")
+    }
+
+    private fun buildReport(
+        periodLabel: String,
+        assets: List<AssetEntity>,
+        transactions: List<TransactionWithDetails>,
+        allTransactions: List<TransactionWithDetails>,
+        extras: PdfExtras
+    ): PdfReport {
+        val debtIds = Debt.ids(assets)
+        val names = assets.associate { it.id to it.name }
+        val locale = Locale("id", "ID")
+        val dayFormat = SimpleDateFormat("EEEE, d MMMM yyyy", locale)
+        val shortDay = SimpleDateFormat("d MMM", locale)
+        val timeFormat = SimpleDateFormat("HH:mm", locale)
+
+        fun total(type: TransactionType) =
+            transactions.filter { it.transaction.type == type }.sumOf { it.transaction.amount }
+        val expense = total(TransactionType.EXPENSE)
+
+        fun categories(type: TransactionType): List<PdfCategory> {
+            val groups = transactions.filter { it.transaction.type == type }
+                .groupBy { it.category?.name ?: "Lainnya" }
+                .map { (name, items) -> Triple(name, items.sumOf { it.transaction.amount }, items.size) }
+                .sortedByDescending { it.second }
+            val percents = wholePercents(groups.map { it.second })
+            return groups.mapIndexed { i, it -> PdfCategory(it.first, it.second, it.third, percents[i]) }
+        }
+
+        fun row(item: TransactionWithDetails): PdfRow {
+            val tx = item.transaction
+            val asset = item.asset?.name ?: "-"
+            val moving = tx.type == TransactionType.TRANSFER
+            val kind = Debt.label(tx, debtIds) ?: if (moving) "Transfer" else tx.type.label
+            val category = item.category?.name ?: if (moving) kind else "Lainnya"
+            val route = "$asset → ${names[tx.toAssetId] ?: "-"}"
+            return PdfRow(
+                time = timeFormat.format(Date(tx.timestamp)),
+                title = if (moving) transferUserNote(tx.note).ifBlank { kind } else tx.note.ifBlank { category },
+                detail = if (moving) "$kind · $route" else "$category · $asset",
+                amount = if (tx.type == TransactionType.ADJUSTMENT) kotlin.math.abs(tx.amount) else tx.amount,
+                sign = when (tx.type) {
+                    TransactionType.INCOME -> 1
+                    TransactionType.EXPENSE -> -1
+                    TransactionType.TRANSFER -> 0
+                    TransactionType.ADJUSTMENT -> if (tx.amount >= 0) 1 else -1
+                }
+            )
+        }
+
+        val days = transactions.sortedByDescending { it.transaction.timestamp }
+            .groupBy { dayFormat.format(Date(it.transaction.timestamp)) }
+            .map { (title, items) ->
+                PdfDay(
+                    title,
+                    items.filter { it.transaction.type == TransactionType.EXPENSE }.sumOf { it.transaction.amount },
+                    items.map(::row)
+                )
+            }
+
+        val biggest = transactions.filter { it.transaction.type == TransactionType.EXPENSE }
+            .sortedByDescending { it.transaction.amount }
+            .take(5)
+            .map {
+                val r = row(it)
+                r.copy(detail = "${shortDay.format(Date(it.transaction.timestamp))} · ${r.detail}")
+            }
+
+        val health = FinancialHealth.evaluate(transactions.map {
+            if (Debt.isPayment(it.transaction, debtIds)) {
+                CashFlow(TransactionType.EXPENSE, it.transaction.amount, "Cicilan", it.transaction.note)
+            } else {
+                CashFlow(it.transaction.type, it.transaction.amount, it.category?.name ?: "Lainnya", it.transaction.note)
+            }
+        })
+
+        val now = System.currentTimeMillis()
+        val debts = assets.filter { it.type == AssetType.DEBT }.mapNotNull { asset ->
+            val payments = allTransactions
+                .filter { Debt.isPayment(it.transaction, debtIds) && it.transaction.toAssetId == asset.id }
+                .map { it.transaction.timestamp to it.transaction.amount }
+            val progress = ReportMath.debtProgress(asset.balance, payments, now)
+            if (progress.remaining == 0L && progress.paid == 0L) null
+            else PdfDebt(asset.name, progress.paid, progress.remaining, if (progress.remaining == 0L) 100 else progress.percent)
+        }
+
+        return PdfReport(
+            period = periodLabel,
+            printedAt = CurrencyFormatter.formatDateTime(now),
+            income = total(TransactionType.INCOME),
+            expense = expense,
+            debtPaid = transactions.filter { Debt.isPayment(it.transaction, debtIds) }.sumOf { it.transaction.amount },
+            disbursed = transactions.filter { Debt.label(it.transaction, debtIds) == Debt.DISBURSEMENT }
+                .sumOf { it.transaction.amount },
+            transactionCount = transactions.size,
+            averageExpensePerDay = expense / extras.elapsedDays.coerceAtLeast(1),
+            comparison = extras.comparison,
+            healthScore = health?.score,
+            healthLabel = health?.label.orEmpty(),
+            advice = health?.advice.orEmpty(),
+            trend = extras.trend,
+            expenseCategories = categories(TransactionType.EXPENSE),
+            incomeCategories = categories(TransactionType.INCOME),
+            biggest = biggest,
+            assets = assets.map { PdfAsset(it.name, it.type.label, it.balance) },
+            debts = debts,
+            days = days
+        )
     }
 
     private fun createShareIntent(context: Context, file: File, mimeType: String, title: String): Intent {

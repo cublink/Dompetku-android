@@ -1,5 +1,11 @@
 package com.cublink.dompetku.ui.screens
 
+import com.cublink.dompetku.service.PdfExtras
+import com.cublink.dompetku.service.PdfTrend
+import com.cublink.dompetku.ui.theme.ChartExpense
+import com.cublink.dompetku.ui.theme.ChartIncome
+import com.cublink.dompetku.ui.theme.chartColor
+import com.cublink.dompetku.util.wholePercents
 import com.cublink.dompetku.util.BudgetPlan
 import com.cublink.dompetku.util.BudgetMath
 import com.cublink.dompetku.data.local.entity.TransactionEntity
@@ -79,23 +85,13 @@ enum class ReportPeriod(val label: String) {
     ALL("Semua")
 }
 
-private val chartPalette = listOf(
-    Color(0xFF10B981),
-    Color(0xFF3B82F6),
-    Color(0xFFF59E0B),
-    Color(0xFFEC4899),
-    Color(0xFF8B5CF6),
-    Color(0xFFEF4444),
-    Color(0xFF14B8A6)
-)
-
 @Composable
 fun ReportsScreen(
     transactions: List<TransactionWithDetails>,
     assets: List<AssetEntity>,
     plan: BudgetPlan,
     onEditTransaction: (TransactionEntity) -> Unit,
-    onExportPdf: (String, List<TransactionWithDetails>) -> Unit,
+    onExportPdf: (String, List<TransactionWithDetails>, PdfExtras) -> Unit,
     onExportCsv: (String, List<TransactionWithDetails>) -> Unit
 ) {
     var period by remember { mutableStateOf(ReportPeriod.SALARY) }
@@ -266,11 +262,12 @@ fun ReportsScreen(
                                 expenseByCategory.forEachIndexed { idx, entry ->
                                     val sweep = (entry.second.toFloat() / totalExpense.toFloat()) * 360f * animProgress
                                     drawArc(
-                                        color = chartPalette[idx % chartPalette.size],
+                                        color = chartColor(idx),
                                         startAngle = startAngle,
-                                        sweepAngle = sweep,
+                                        // Celah tipis antar potongan supaya batasnya jelas
+                                        sweepAngle = if (expenseByCategory.size > 1) maxOf(0.5f, sweep - 2f) else sweep,
                                         useCenter = false,
-                                        style = Stroke(width = 36f, cap = StrokeCap.Butt)
+                                        style = Stroke(width = 22.dp.toPx(), cap = StrokeCap.Butt)
                                     )
                                     startAngle += sweep
                                 }
@@ -287,7 +284,7 @@ fun ReportsScreen(
                 }
             }
 
-            categoryItems("out", expenseByCategory, chartPalette, filtered, TransactionType.EXPENSE,
+            categoryItems("out", expenseByCategory, filtered, TransactionType.EXPENSE,
                 animProgress, openCategory, { openCategory = it }, onEditTransaction)
         }
 
@@ -295,7 +292,7 @@ fun ReportsScreen(
             item {
                 Text("Pemasukan per Kategori", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
             }
-            categoryItems("in", incomeByCategory, chartPalette, filtered, TransactionType.INCOME,
+            categoryItems("in", incomeByCategory, filtered, TransactionType.INCOME,
                 1f, openCategory, { openCategory = it }, onEditTransaction)
         }
 
@@ -347,7 +344,44 @@ fun ReportsScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = { onExportPdf(periodLabel, filtered) },
+                    onClick = {
+                        val end = if (period == ReportPeriod.ALL) 0 else offset
+                        // "Semua" tetap menampilkan tren 6 bulan kalender terakhir
+                        val trend = (end - 5..end).map { index ->
+                            val r = if (period == ReportPeriod.ALL) ReportMath.monthRange(index, now) else rangeAt(index)
+                            fun sum(type: TransactionType) = transactions.filter {
+                                it.transaction.type == type && it.transaction.timestamp in r
+                            }.sumOf { it.transaction.amount }
+                            PdfTrend(
+                                SimpleDateFormat("MMM", Locale("id", "ID"))
+                                    .format(Date(if (period == ReportPeriod.SALARY) r.last else r.first)),
+                                sum(TransactionType.INCOME),
+                                sum(TransactionType.EXPENSE)
+                            )
+                        }
+                        val comparison = if (period == ReportPeriod.ALL) null else {
+                            val (current, previous) =
+                                ReportMath.compareRanges(range, rangeAt(offset - 1), ongoing, now)
+                            fun spent(r: LongRange) = transactions.filter {
+                                it.transaction.type == TransactionType.EXPENSE && it.transaction.timestamp in r
+                            }.sumOf { it.transaction.amount }
+                            val before = spent(previous)
+                            val diff = spent(current) - before
+                            val same = if (ongoing) " (sama-sama ${ReportMath.elapsedDays(range.first, now)} hari pertama)" else ""
+                            if (before == 0L) null else
+                                "Pengeluaran ${if (diff > 0) "naik" else "turun"} " +
+                                    "${Math.round(kotlin.math.abs(diff) * 100.0 / before)}% " +
+                                    "(${CurrencyFormatter.formatRupiah(kotlin.math.abs(diff))}) dibanding " +
+                                    "${labelOf(rangeAt(offset - 1))}$same."
+                        }
+                        val first = filtered.minOfOrNull { it.transaction.timestamp } ?: now
+                        val days = when {
+                            period == ReportPeriod.ALL -> ReportMath.elapsedDays(first, now)
+                            ongoing -> ReportMath.elapsedDays(range.first, now)
+                            else -> Math.round((range.last + 1 - range.first) / 86_400_000.0).toInt()
+                        }
+                        onExportPdf(periodLabel, filtered, PdfExtras(trend, comparison, days))
+                    },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -470,7 +504,6 @@ private fun fullDay(time: Long) = SimpleDateFormat("d MMM yyyy", Locale("id", "I
 private fun LazyListScope.categoryItems(
     keyPrefix: String,
     categories: List<Pair<String, Long>>,
-    palette: List<Color>,
     transactions: List<TransactionWithDetails>,
     type: TransactionType,
     progress: Float,
@@ -482,7 +515,7 @@ private fun LazyListScope.categoryItems(
     val percents = wholePercents(categories.map { it.second })
     items(categories.withIndex().toList(), key = { "$keyPrefix:${it.value.first}" }) { indexed ->
         val (name, amount) = indexed.value
-        val color = palette[indexed.index % palette.size]
+        val color = chartColor(indexed.index)
         val key = "$keyPrefix:$name"
         val open = openCategory == key
 
@@ -579,8 +612,8 @@ private fun SixPeriodChart(
     val highest = maxOf(1L, months.maxOf { maxOf(it.second, it.third) })
 
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("■ Pemasukan", style = MaterialTheme.typography.labelSmall, color = IncomeGreen)
-        Text("■ Pengeluaran", style = MaterialTheme.typography.labelSmall, color = ExpenseRed)
+        LegendItem("Pemasukan", ChartIncome)
+        LegendItem("Pengeluaran", ChartExpense)
     }
     Text(
         "Tertinggi ${money(if (highest == 1L) 0L else highest)}",
@@ -607,8 +640,8 @@ private fun SixPeriodChart(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    ChartBar(income.toFloat() / highest, IncomeGreen)
-                    ChartBar(expense.toFloat() / highest, ExpenseRed)
+                    ChartBar(income.toFloat() / highest, ChartIncome)
+                    ChartBar(expense.toFloat() / highest, ChartExpense)
                 }
                 Text(
                     nameOf(rangeAt(offset)),
@@ -617,6 +650,15 @@ private fun SixPeriodChart(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LegendItem(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -664,16 +706,4 @@ private fun DebtProgressRow(name: String, progress: ReportMath.DebtProgress) {
             Text(estimate, style = MaterialTheme.typography.bodySmall)
         }
     }
-}
-
-/** Persen bulat yang jumlahnya selalu 100: sisa pembagian diberikan ke pecahan terbesar. */
-private fun wholePercents(amounts: List<Long>): List<Int> {
-    val total = amounts.sum()
-    if (total <= 0L) return List(amounts.size) { 0 }
-    val percents = amounts.map { (it * 100 / total).toInt() }.toMutableList()
-    amounts.indices
-        .sortedByDescending { amounts[it] * 100 % total }
-        .take(100 - percents.sum())
-        .forEach { percents[it]++ }
-    return percents
 }

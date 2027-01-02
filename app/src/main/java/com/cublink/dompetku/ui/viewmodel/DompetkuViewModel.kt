@@ -23,6 +23,7 @@ import com.cublink.dompetku.data.model.transferUserNote
 import com.cublink.dompetku.service.AiMemory
 import com.cublink.dompetku.service.ParsedTransactionResult
 import com.cublink.dompetku.service.PastEntry
+import com.cublink.dompetku.service.PdfExtras
 import com.cublink.dompetku.service.ReportExporter
 import com.cublink.dompetku.worker.ReminderScheduler
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
@@ -475,8 +476,15 @@ class DompetkuViewModel(application: Application) : AndroidViewModel(application
         context.startActivity(intent)
     }
 
-    fun exportReportPdf(context: Context, periodLabel: String, list: List<TransactionWithDetails>) {
-        val intent = ReportExporter.exportPdf(context, periodLabel, assets.value.filterNot { it.archived }, list)
+    fun exportReportPdf(
+        context: Context,
+        periodLabel: String,
+        list: List<TransactionWithDetails>,
+        extras: PdfExtras
+    ) {
+        val intent = ReportExporter.exportPdf(
+            context, periodLabel, assets.value.filterNot { it.archived }, list, transactions.value, extras
+        )
         context.startActivity(intent)
     }
 
